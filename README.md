@@ -14,11 +14,15 @@ The viewer has no third-party JavaScript, analytics or network requests in its s
 
 Use a current desktop browser to open `site/index.html`. Play a sequence, switch discipline, scrub or step frames. The same scene remains available for inspection when playback ends. Only the decorative scrubber trail uses a blur filter.
 
+The `demo/public-preview` branch prepares a more legible static preview, explicit simulation provenance, an example tracking gap, local-file loading and decode-retry states, and a missing-page view. Publish only the six allowlisted files inside `site/`; no compilation or dependency installation is required. Public deployment is held for copy review and runtime validation. The repository root, documentation, tests, media helper and user-selected bundles are not public deployment assets.
+
 The dependency-free model controls can be run with an existing Node.js installation:
 
 ```sh
 node --test tests/model.test.cjs
 ```
+
+`tools/verify-demo.mjs` is a separate, explicitly headless UI control for the preview. It uses existing Playwright and browser installations supplied by environment variables, writes screenshots to a new private evidence folder, and uses only generated fixtures. It checks both simulations, a phone viewport, malformed-manifest handling, a controlled decoding failure and retry, and blank unmeasured values. Run it only after the host's memory/resource admission rules allow it. Its presence is not a claim that it has passed.
 
 ## Reuse with authorized footage
 

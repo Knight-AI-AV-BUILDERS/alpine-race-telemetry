@@ -10,6 +10,10 @@
   const pad = (n) => String(n).padStart(4, '0');
   const seconds = (t) => (t / M.US).toFixed(2);
   const phase = (text) => { if ($('phase').textContent !== text) txt('phase', text); };
+  const decoding = (message='', failed=false) => {
+    txt('decodeStatus',message);$('sceneState').hidden=!message;$('retry').hidden=!failed;
+    $('sceneState').dataset.state=failed?'error':'loading';
+  };
 
   function polygon(points, fill) {
     ctx.beginPath(); points.forEach(([x,y], i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
@@ -96,7 +100,7 @@
   function paint(frame, bitmap) {
     if (run.demo) fictionalScene(frame.tUs);
     else ctx.drawImage(bitmap,0,0,film.width,film.height);
-    overlay(frame); presented=frame; readout(frame);
+    overlay(frame); presented=frame; readout(frame);decoding();
     if (!playing && frame.index===desired.index) phase(ended?'Inspect the run':(frame.index===0?'Ready to play':'Inspect the run'));
     scene.dataset.annotate=String(!run.demo && !frame.between && !playing && desired.index===frame.index);
   }
@@ -109,10 +113,11 @@
     pending=true;
     createImageBitmap(assets.get(file)).then((bitmap)=>{
       if(owner!==generation){bitmap.close();return;}
+      if(bitmap.width!==run.width||bitmap.height!==run.height){bitmap.close();throw new Error('Frame geometry disagrees with the manifest.');}
       cache.set(file,bitmap);
       if(cache.size>12){const oldest=cache.keys().next().value;cache.get(oldest).close();cache.delete(oldest);}
       if(intent===epoch || (playing && f.expanded===desired.expanded))paint(f,bitmap);
-    }).catch(()=>{if(owner===generation){busy=true;stop();phase('Selected frame could not be decoded');}}).finally(()=>{pending=false;pump();});
+    }).catch(()=>{if(owner===generation&&intent===epoch){busy=true;stop();phase('Selected frame could not be decoded');decoding('This frame could not be opened. Retry it, choose another frame or reopen the bundle.',true);}}).finally(()=>{pending=false;pump();});
   }
 
   function request(index, {scrubbing=false}={}) {
@@ -125,7 +130,7 @@
     txt('range',`${seconds(f.tUs)} / ${seconds(run.durationUs)} s`);
     $('back').disabled=f.index===0;$('next').disabled=f.index===f.end;
     if(scrubbing){$('scrubWrap').dataset.scrubbing='true';clearTimeout(timer);timer=setTimeout(()=>{$('scrubWrap').dataset.scrubbing='false';},155);}
-    if(run.demo)paint(f);else{if(!playing && f.index!==presented?.index)phase('Decoding selected frame…');pump();}
+    if(run.demo)paint(f);else{if(!playing && f.index!==presented?.index){phase('Decoding selected frame…');decoding('Opening selected frame…');}pump();}
   }
 
   const plotX = (t) => 95 + 665*t/run.durationUs;
@@ -149,6 +154,11 @@
 
   function notes() {
     txt('runTitle',run.title);
+    txt('stageTitle',run.title);txt('reviewMode',run.demo?'Simulation / frame inspection':'Local clip / frame inspection');
+    txt('provenanceTitle',run.demo?'Interactive simulation':'Your local clip');
+    txt('provenanceNote',run.demo?'The scenes and measurements are fictional. No athlete data is shown.':'Original frames are authoritative. Expanded frames, if supplied, are labeled separately.');
+    txt('clipLength',run.demo?'15-second examples':`${seconds(run.durationUs)}-second clip`);
+    txt('footProvenance',run.demo?'Coaching prototype / simulated examples':'Coaching prototype / local clip review');
     txt('sourceNote',run.demo?'Simulated footage and values for testing the interface.':`${run.discipline==='DH'?'Downhill':'Super-G'} review · ${run.width} × ${run.height}.${run.credit?` ${run.credit}`:''}${run.expanded?` Expanded render: ${run.expanded.method}.`:''}`);
     txt('reference',run.demo?'Simulated reference line':(run.landmarks.length>=2?'Reference from matched video landmarks':'Add equivalent landmarks from available footage.'));
     const rows=M.sections(run);
@@ -175,25 +185,28 @@
     ended=false;playing=true;startUs=desired.tUs;startClock=performance.now();txt('play','Ⅱ Pause');phase('Playing');raf=requestAnimationFrame(animation);
   }
   function install(next, files=null){
-    stop();ended=false;generation++;epoch++;busy=false;
+    stop();ended=false;generation++;epoch++;busy=false;decoding();
     for(const b of cache.values())b.close();cache.clear();run=next;assets=files;desired=null;presented=null;
     mode=run.demo?'expanded':'original';film.width=run.width;film.height=run.height;scene.style.aspectRatio=`${run.width}/${run.height}`;
     $('mode').replaceChildren(...(run.demo?[['expanded','240-grid preview'],['original','60-grid preview']]:[['original','Original frames'],...(run.expanded?[['expanded','Expanded frames']]:[])]).map(([v,t])=>new Option(t,v)));
     $('mode').value=mode;$('dh').setAttribute('aria-pressed',String(run.discipline==='DH'&&run.demo));$('sg').setAttribute('aria-pressed',String(run.discipline==='SG'&&run.demo));
-    $('annotate').hidden=run.demo;$('shot').value='';chart();notes();request(0);
+    $('annotate').hidden=run.demo;$('gapExample').hidden=!run.demo;$('shot').value='';chart();notes();request(0);
   }
   function step(delta){stop();ended=false;request(desired.index+delta,{scrubbing:true});}
   $('play').onclick=play;$('back').onclick=()=>step(-1);$('next').onclick=()=>step(1);
   slider.oninput=()=>{stop();ended=false;request(Number(slider.value),{scrubbing:true});};
   $('mode').onchange=()=>{stop();ended=false;const t=desired.tUs;mode=$('mode').value;desired=null;presented=null;request(M.atTime(run,mode,t).index);};
   $('rate').onchange=()=>{if(playing){startUs=desired.tUs;startClock=performance.now();}};
-  for(const id of ['dh','sg'])$(id).onclick=()=>{importToken++;install(M.fixture(id.toUpperCase()));txt('loadStatus','Files stay in this browser.');};
+  for(const id of ['dh','sg'])$(id).onclick=()=>{importToken++;install(M.fixture(id.toUpperCase()));txt('loadStatus','Your selected files are read locally. They are not uploaded.');$('loadStatus').dataset.state='ready';};
+  $('gapExample').onclick=()=>{stop();ended=false;request(M.atTime(run,mode,7_250_000).index,{scrubbing:true});phase('Tracking gap / no point evidence');};
+  $('retry').onclick=()=>{busy=false;decoding('Opening selected frame…');phase('Decoding selected frame…');pump();};
   addEventListener('keydown',(e)=>{if(e.altKey||e.ctrlKey||e.metaKey||(e.target instanceof Element && e.target.closest('input,button,select,textarea,summary')))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1);}else if(e.code==='Space'){e.preventDefault();play();}});
 
   let importToken=0;
   $('bundle').onchange=async()=>{
     const files=[...$('bundle').files], token=++importToken;
     $('bundle').value='';if(!files.length)return;
+    txt('loadStatus','Reading frame bundle…');$('loadStatus').dataset.state='loading';
     try{
       const doc=files.filter(f=>f.name==='frames.json');
       if(doc.length!==1||doc[0].size>3*1024*1024)throw new Error('Choose a folder with exactly one small frames.json.');
@@ -204,8 +217,8 @@
       const required=[...next.frames.map(f=>f.file),...(next.expanded?.frames.map((_,i)=>M.frameFile(next,M.select(next,'expanded',i)))??[])];
       if(required.some(file=>!map.has(file)||map.get(file).size>20*1024*1024))throw new Error('A required frame is missing or too large.');
       if(token!==importToken)return;
-      install(next,map);txt('loadStatus',`${next.frames.length} original frames indexed locally.`);
-    }catch(e){if(token===importToken)txt('loadStatus',String(e.message).slice(0,160));}
+      install(next,map);txt('loadStatus',`${next.frames.length} original frames indexed locally.`);$('loadStatus').dataset.state='ready';
+    }catch(e){if(token===importToken){txt('loadStatus',e instanceof SyntaxError?'That manifest is not valid JSON. Choose the frame bundle folder again.':String(e.message).slice(0,160));$('loadStatus').dataset.state='error';}}
   };
 
   function edit(mutator){
