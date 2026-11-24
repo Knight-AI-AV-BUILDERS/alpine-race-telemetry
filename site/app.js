@@ -86,8 +86,8 @@
     const t=frame.tUs, p=M.trackAt(run,t), sp=M.speedAt(run,t), d=M.deltaAt(run,t);
     txt('origin',run.demo?(frame.between?'Simulated in-between':'Simulated source tick'):(frame.between?'Synthesized pixels':'Original decoded frame'));
     txt('frame',`Frame ${pad(frame.index)}${run.demo && frame.expanded ? ' / 240 grid' : ''}`);
-    txt('speed',sp ? `${run.demo?'':'≈'}${sp.kmh.toFixed(0)}` : '—');
-    txt('elapsed',seconds(t)); txt('delta',d?M.signed(d.us/M.US):'—');
+    txt('speed',sp ? `${run.demo?'':'≈'}${sp.kmh.toFixed(0)}` : '-');
+    txt('elapsed',seconds(t)); txt('delta',d?M.signed(d.us/M.US):'-');
     txt('deltaUnit',d ? (d.us>0?'s lost':d.us<0?'s gained':'s even') : 's');
     $('delta').className=d?.us<0?'gain':d?.us>0?'loss':'';
     txt('track',p ? `${p.origin}${p.confidence==null?'':` · score ${p.confidence.toFixed(2)}`}` : 'Gap / no point evidence');
@@ -130,7 +130,7 @@
     txt('range',`${seconds(f.tUs)} / ${seconds(run.durationUs)} s`);
     $('back').disabled=f.index===0;$('next').disabled=f.index===f.end;
     if(scrubbing){$('scrubWrap').dataset.scrubbing='true';clearTimeout(timer);timer=setTimeout(()=>{$('scrubWrap').dataset.scrubbing='false';},155);}
-    if(run.demo)paint(f);else{if(!playing && f.index!==presented?.index){phase('Decoding selected frame…');decoding('Opening selected frame…');}pump();}
+    if(run.demo)paint(f);else{if(!playing && f.index!==presented?.index){phase('Decoding selected frame...');decoding('Opening selected frame...');}pump();}
   }
 
   const plotX = (t) => 95 + 665*t/run.durationUs;
@@ -176,7 +176,7 @@
   function animation(now){
     if(!playing)return;
     const t=startUs+Math.max(0,now-startClock)*1000*Number($('rate').value);
-    if(t>=run.durationUs){ended=true;stop();request(M.select(run,mode,Infinity).end);phase(presented?.index===desired.index?'Inspect the run':'Decoding final frame…');return;}
+    if(t>=run.durationUs){ended=true;stop();request(M.select(run,mode,Infinity).end);phase(presented?.index===desired.index?'Inspect the run':'Decoding final frame...');return;}
     request(M.atTime(run,mode,t).index);raf=requestAnimationFrame(animation);
   }
   function play(){
@@ -199,14 +199,14 @@
   $('rate').onchange=()=>{if(playing){startUs=desired.tUs;startClock=performance.now();}};
   for(const id of ['dh','sg'])$(id).onclick=()=>{importToken++;install(M.fixture(id.toUpperCase()));txt('loadStatus','Your selected files are read locally. They are not uploaded.');$('loadStatus').dataset.state='ready';};
   $('gapExample').onclick=()=>{stop();ended=false;request(M.atTime(run,mode,7_250_000).index,{scrubbing:true});phase('Tracking gap / no point evidence');};
-  $('retry').onclick=()=>{busy=false;decoding('Opening selected frame…');phase('Decoding selected frame…');pump();};
+  $('retry').onclick=()=>{busy=false;decoding('Opening selected frame...');phase('Decoding selected frame...');pump();};
   addEventListener('keydown',(e)=>{if(e.altKey||e.ctrlKey||e.metaKey||(e.target instanceof Element && e.target.closest('input,button,select,textarea,summary')))return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1);}else if(e.code==='Space'){e.preventDefault();play();}});
 
   let importToken=0;
   $('bundle').onchange=async()=>{
     const files=[...$('bundle').files], token=++importToken;
     $('bundle').value='';if(!files.length)return;
-    txt('loadStatus','Reading frame bundle…');$('loadStatus').dataset.state='loading';
+    txt('loadStatus','Reading frame bundle...');$('loadStatus').dataset.state='loading';
     try{
       const doc=files.filter(f=>f.name==='frames.json');
       if(doc.length!==1||doc[0].size>3*1024*1024)throw new Error('Choose a folder with exactly one small frames.json.');

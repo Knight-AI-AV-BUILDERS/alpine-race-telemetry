@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Explore a simulated alpine run, inspect individual frames and compare illustrative section timing. A reusable local video review prototype.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Alpine Race Telemetry — Interactive simulation</title>
+  <title>Alpine Race Telemetry - Interactive simulation</title>
   <link rel="stylesheet" href="styles.css">
   <script src="model.js" defer></script><script src="app.js" defer></script>
 </head>
@@ -27,9 +27,9 @@
         <div class="frame-top"><span class="signal" id="origin">Simulated scene</span><span class="mono" id="frame">Frame 0000</span></div>
         <div class="scene-state" id="sceneState" role="status" hidden><p id="decodeStatus"></p><button id="retry" hidden>Retry selected frame</button></div>
         <div class="hud">
-          <div><span>Estimated speed</span><strong id="speed">—</strong><small id="speedUnit">km/h</small></div>
+          <div><span>Estimated speed</span><strong id="speed">-</strong><small id="speedUnit">km/h</small></div>
           <div><span>Clip elapsed</span><strong id="elapsed">00.00</strong><small>s</small></div>
-          <div><span>Vs. reference</span><strong id="delta">—</strong><small id="deltaUnit">s</small></div>
+          <div><span>Vs. reference</span><strong id="delta">-</strong><small id="deltaUnit">s</small></div>
         </div>
       </div>
       <div class="transport" aria-label="Playback and frame controls">
@@ -49,7 +49,7 @@
       <p class="run-name" id="runTitle">Downhill / Upper pitch</p>
       <p id="sourceNote" class="source-note">Simulated footage and values for testing the interface.</p>
       <section class="readout"><h3>Where time changed</h3><p id="reference"></p><div id="sections"></div><p id="summary" class="summary"></p></section>
-      <section class="readout"><h3>Frame evidence</h3><dl><dt>Subject</dt><dd id="track">—</dd><dt>Speed</dt><dd id="speedEvidence">—</dd><dt>Timing</dt><dd id="timeEvidence">—</dd></dl></section>
+      <section class="readout"><h3>Frame evidence</h3><dl><dt>Subject</dt><dd id="track">-</dd><dt>Speed</dt><dd id="speedEvidence">-</dd><dt>Timing</dt><dd id="timeEvidence">-</dd></dl></section>
       <section class="readout import"><h3>Bring your own clip</h3><p class="import-help">Choose a prepared folder containing frames.json and its frame images.</p><label class="folder">Open frame bundle<input id="bundle" type="file" webkitdirectory multiple aria-label="Open a local original-frame bundle"></label><p id="loadStatus" role="status">Your selected files are read locally. They are not uploaded.</p>
         <div id="annotate" hidden>
           <label class="shot">Shot label <input id="shot" type="text" maxlength="40" placeholder="e.g. Upper pitch, camera 1"></label>
