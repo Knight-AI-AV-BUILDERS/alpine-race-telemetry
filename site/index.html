@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Alpine Race Telemetry</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="model.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 34 34"><path d="M2 26 13 7l6 10 4-7 9 16H2Z M7 21h19" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
+    <div><h1>Alpine Race Telemetry</h1><p>Race footage and section comparison</p></div>
+    <div class="disciplines" aria-label="Simulated discipline"><button id="dh" aria-pressed="true">Downhill</button><button id="sg" aria-pressed="false">Super-G</button></div>
+  </header>
+  <main class="layout">
+    <section class="instrument" aria-label="Race analysis">
+      <div class="scene" id="scene">
+        <canvas id="film" width="1280" height="720" aria-label="Selected race frame and subject track"></canvas>
+        <div class="frame-top"><span class="signal" id="origin">Simulated scene</span><span class="mono" id="frame">Frame 0000</span></div>
+        <div class="hud">
+          <div><span>Estimated speed</span><strong id="speed">—</strong><small id="speedUnit">km/h</small></div>
+          <div><span>Clip elapsed</span><strong id="elapsed">00.00</strong><small>s</small></div>
+          <div><span>Vs. reference</span><strong id="delta">—</strong><small id="deltaUnit">s</small></div>
+        </div>
+      </div>
+      <div class="transport" aria-label="Playback and frame controls">
+        <div class="transport-head">
+          <div class="playback"><button id="play" class="play">▶ Play sequence</button><button id="back" class="step" aria-label="Previous frame" title="Previous frame (Left)">‹</button><button id="next" class="step" aria-label="Next frame" title="Next frame (Right)">›</button></div>
+          <label class="select-label">Playback <select id="rate"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></label>
+          <label class="select-label">Frames <select id="mode"><option value="expanded">240-grid preview</option><option value="original">60-grid preview</option></select></label>
+        </div>
+        <div class="scrub" id="scrubWrap"><div class="rail"></div><div class="rail-fill" id="fill"></div><div class="rail-trail" id="trail"></div><input id="scrub" type="range" min="0" max="3600" step="1" value="0" aria-label="Select frame"></div>
+        <div class="time-row mono"><span id="phase" aria-live="polite">Ready to play</span><span id="range">0.00 / 15.00 s</span></div>
+      </div>
+      <div class="plots"><svg id="chart" viewBox="0 0 780 154" role="img" aria-label="Speed and reference time difference along the clip"></svg></div>
+    </section>
+    <aside class="rail-panel" aria-label="Coaching notes and source">
+      <div class="rail-title"><span class="diamond" aria-hidden="true">◆</span><h2 id="runTitle">Downhill / Upper pitch</h2></div>
+      <p id="sourceNote" class="source-note">Simulated footage and values for testing the interface.</p>
+      <section class="readout"><h3>Where time changed</h3><p id="reference"></p><div id="sections"></div><p id="summary" class="summary"></p></section>
+      <section class="readout"><h3>Frame evidence</h3><dl><dt>Subject</dt><dd id="track">—</dd><dt>Speed</dt><dd id="speedEvidence">—</dd><dt>Timing</dt><dd id="timeEvidence">—</dd></dl></section>
+      <section class="readout import"><h3>Analyze an original clip</h3><label class="folder">Open frame bundle<input id="bundle" type="file" webkitdirectory multiple aria-label="Open a local original-frame bundle"></label><p id="loadStatus" role="status">Files stay in this browser.</p>
+        <div id="annotate" hidden>
+          <label class="shot">Shot label <input id="shot" type="text" maxlength="40" placeholder="e.g. Upper pitch, camera 1"></label>
+          <p class="source-note">Pause, name the shot, then click the skier to mark this frame.</p>
+          <div class="edit-buttons"><button id="gap">Mark gap</button><button id="save">Save annotations</button></div>
+          <details class="readout"><summary>Record a comparison landmark</summary>
+            <label class="shot">Landmark <input id="landmark" maxlength="60" placeholder="e.g. Gate crossing"></label>
+            <label class="shot">Reference time from available footage (s) <input id="refSeconds" type="number" min="0" max="120" step="0.001"></label>
+            <label class="shot">Timing uncertainty, if known (s) <input id="matchUncertainty" type="number" min="0" max="5" step="0.001"></label>
+            <label class="shot">Evidence <input id="matchEvidence" maxlength="180" placeholder="Second clip, visible crossing or clock"></label>
+            <div class="edit-buttons"><button id="match">Record match at this frame</button></div>
+          </details>
+        </div>
+      </section>
+    </aside>
+  </main>
+  <footer class="foot"><span>Coaching prototype</span><span>← → step frames <b>·</b> Space play / pause</span></footer>
+</body>
+</html>

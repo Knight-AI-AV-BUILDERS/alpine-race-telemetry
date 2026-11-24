@@ -1,0 +1,9 @@
+{
+  "name": "alpine-race-telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local alpine video review prototype with clearly labeled simulated scenes",
+  "scripts": {
+    "test": "node --test tests/model.test.cjs"
+  }
+}
