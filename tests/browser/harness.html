@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>media harness</title>
+<script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js"></script>
+<script type="module">
+import { readTimecode, surveyClip, parseClipName } from '/site/lib/media.js';
+window.runClip = async (url, name) => {
+  const blob = await (await fetch(url)).blob();
+  const file = new File([blob], name);
+  const t0 = performance.now();
+  const clock = await readTimecode(file);
+  const t1 = performance.now();
+  const sv = await surveyClip(file, {});
+  const t2 = performance.now();
+  return { parsed: parseClipName(name), first: clock.first, last: clock.last, words: clock.words, slope: clock.slope, intercept: clock.intercept,
+    ltcMs: Math.round(t1 - t0), surveyMs: Math.round(t2 - t1), frames: sv.frames, fps: sv.fps, n: sv.series.length,
+    series: sv.series.map((s) => [s.t, ...(s.M || [NaN, NaN, NaN, NaN, NaN, NaN]), s.inliers]) };
+};
+window.ready = true;
+</script>
