@@ -15,7 +15,8 @@ for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
   (athletes[r.parsed.athlete] ||= []).push({ pos: r.parsed.pos, clock: { slope: r.slope, intercept: r.intercept },
     survey: { width: 480, series } });
 }
-const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) });
+const cal = { ...CAL, ...(process.env.ALPINE_CAL ? JSON.parse(process.env.ALPINE_CAL) : {}) };
+const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) }, { cal });
 console.log('points', res.points.map((x) => Math.round(x)).join(' '));
 writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));
 for (const [code, a] of Object.entries(res.athletes)) {

@@ -8,6 +8,8 @@ export const CAL = {
   startBeforePos1Pass: 2.8,    // run start = first camera passage - this
   finishAfterLastClipEnd: -0.55, // finish = end of the lowest camera's clip + this
   startSpeed: 12.3,            // m/s at the timing start (GPS zero is a rolling start)
+  slopeResistance: 0.74,       // resistance as a fraction of the average slope in the gravity/drag prior;
+                               // shapes how fast speed builds (fitted on Beaver Creek training runs)
   tauTolerance: 0.03,
 };
 
@@ -43,8 +45,8 @@ function peaks(ps, n = 3, minGapS = 1) {
 }
 
 // Constant-slope gravity/drag model fitted to a run time: speed(t) from the start.
-export function physicsModel(L, drop, T, v0) {
-  const sin = Math.min(0.9, drop / L), cos = Math.sqrt(1 - sin * sin), mu = 0.05;
+export function physicsModel(L, drop, T, v0, alpha = 0.74) {
+  const sin = Math.min(0.9, drop / L), cos = Math.sqrt(1 - sin * sin), mu = Math.min(0.95, alpha) * (sin / cos);
   const sim = (k) => {
     let t = 0, x = 0, v = v0; const ts = [0], vs = [v0], xs = [0];
     while (x < L && t < 1000) { v += (G * (sin - mu * cos) - k * v * v) * 0.02; x += v * 0.02; t += 0.02; ts.push(t); vs.push(v); xs.push(x); }
@@ -94,7 +96,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   });
   codes.forEach((c, i) => { t[i][0] = start[c]; t[i][K - 1] = finish[c]; });
   // speeds at passages: vision where available, physics prior otherwise; robust across athletes
-  const models = codes.map((c) => physicsModel(L, drop, finish[c] - start[c], cal.startSpeed));
+  const models = codes.map((c) => physicsModel(L, drop, finish[c] - start[c], cal.startSpeed, cal.slopeResistance));
   const meanSpeed = codes.map((c) => L / (finish[c] - start[c]));
   const vn = codes.map(() => new Array(K).fill(NaN));
   codes.forEach((c, i) => positions.forEach((pos, pi) => {
