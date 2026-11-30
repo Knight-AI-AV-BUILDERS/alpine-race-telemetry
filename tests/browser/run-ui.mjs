@@ -27,9 +27,11 @@ try {
   page.on('pageerror', (e) => report.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') report.errors.push(m.text()); });
   await page.goto(process.env.ALPINE_BASE_URL || `http://127.0.0.1:${srv.address().port}/`);
+  await page.screenshot({ path: path.join(out, 'start.png'), fullPage: true });
   await page.setInputFiles('#files', names.map((n) => path.join(data, n)));
   if (process.env.ALPINE_GPS) await page.setInputFiles('#gpsFiles', process.env.ALPINE_GPS.split(';').map((n) => path.join(data, n)));
-  report.listed = await page.locator('#clipTable tbody tr').count();
+  report.listed = await page.locator('#matrix .cell[title$=".MP4"], #matrix .cell[title$=".mp4"]').count();
+  await page.locator('.setup').screenshot({ path: path.join(out, 'setup-loaded.png') });
   await page.click('#run');
   await page.waitForSelector('#results:not([hidden])', { timeout: 30 * 60 * 1000 });
   report.status = await page.textContent('#status');
@@ -39,12 +41,22 @@ try {
   report.gpsRows = await page.locator('#gpsTable tbody tr').allTextContents();
   report.offsetField = await page.inputValue('#offset');
   await page.screenshot({ path: path.join(out, 'results.png'), fullPage: true });
-  await page.selectOption('#pos', { index: 1 });
-  await page.waitForFunction(() => document.getElementById('vidA').readyState >= 2);
+  // type a course point, play a few seconds, check that the course point moved, then screenshot
+  await page.fill('#at', '1200');
+  await page.waitForTimeout(1500);
+  report.gapAt1200 = await page.textContent('.gapnow');
   await page.click('#play');
-  await page.waitForTimeout(6000);
+  await page.waitForTimeout(4000);
+  report.videoState = await page.evaluate(() => ({ label: document.getElementById('play').textContent, tA: document.getElementById('vidA').currentTime, paused: document.getElementById('vidA').paused, at: document.getElementById('at').value }));
   await page.click('#play');
+  report.afterPlay = await page.textContent('.gapnow');
+  await page.locator('.results').screenshot({ path: path.join(out, 'results.png') });
   await page.locator('.pair').screenshot({ path: path.join(out, 'side-by-side.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  report.phoneOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  report.phoneWide = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 8).map((e) => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)));
+  await page.screenshot({ path: path.join(out, 'phone.png'), fullPage: true });
   report.gapOverlay = await page.evaluate(() => document.getElementById('vidB').currentTime);
 } catch (e) { report.fatal = e.message; }
 finally { await browser.close(); srv.close(); writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2)); }

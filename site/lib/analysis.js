@@ -18,6 +18,9 @@ export const CAL = {
 };
 
 const G = 9.81;
+// passage cluster choice: most athletes, then tightest agreement in run fraction, then stronger pan
+let TIE = 1, ORDER = (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength);
+export function _setRule(tie, order) { TIE = tie; ORDER = order === 'spread' ? (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength) : (p1, p2) => p2.strength - p1.strength; }
 const median = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN; };
 
 // Camera pan speed in px/s at 960 px width, smoothed over half a second.
@@ -122,6 +125,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   const tau = (c, u) => (u - start[c]) / (finish[c] - start[c]);
   const minSupport = Math.max(1, Math.min(2, codes.length), Math.ceil(codes.length / 2));
   const cols = [], pointPos = [];
+  let lastMid = -Infinity;
   for (const pos of positions) {
     const cand = [];
     codes.forEach((c, i) => { const ci = clipInfo[`${c}:${pos}`]; if (ci) ci.cands.forEach((p) => cand.push({ i, p, x: tau(c, p.u) })); });
@@ -138,6 +142,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
       if (!best || best.support < minSupport) break;
       const mid = median(best.near.map((r) => r.x));
       const strength = median(best.near.map((r) => r.p.pan));
+      const spread = median(best.near.map((r) => Math.abs(r.x - mid)));
       const col = new Array(codes.length).fill(NaN);
       codes.forEach((c, i) => {
         const mine = pool.filter((r) => r.i === i && !used.has(r) && Math.abs(r.x - mid) <= cal.tauTolerance)
@@ -145,13 +150,15 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
         if (mine.length) { col[i] = mine[0].p.u; used.add(mine[0]); }
       });
       best.near.forEach((r) => used.add(r));
-      clusters.push({ mid, col, support: best.support, strength });
+      clusters.push({ mid, col, support: best.support, strength, spread });
     }
-    // one point per camera: the cluster most athletes share; near-ties go to the stronger pan (closest approach)
-    if (clusters.length) {
-      const top = Math.max(...clusters.map((cl) => cl.support));
-      const pick = clusters.filter((cl) => cl.support >= top - 1).sort((p1, p2) => p2.strength - p1.strength)[0];
-      cols.push(pick.col); pointPos.push(pos);
+    // one point per camera, after the previous camera's point: the cluster most athletes share,
+    // then the tightest agreement (the true passage is one spot), then the stronger pan
+    const ok = clusters.filter((cl) => cl.mid > lastMid);
+    if (ok.length) {
+      const top = Math.max(...ok.map((cl) => cl.support));
+      const pick = ok.filter((cl) => cl.support >= top - TIE).sort(ORDER)[0];
+      cols.push(pick.col); pointPos.push(pos); lastMid = pick.mid;
     }
   }
   const K = cols.length + 2;

@@ -2,7 +2,8 @@
 // Usage: node run-analysis.mjs <survey dir> <out dir> <course length> <start alt> <finish alt>
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { analyse, CAL } from '../../site/lib/analysis.js';
+import { analyse, CAL, _setRule } from '../../site/lib/analysis.js';
+if (process.env.ALPINE_RULE) { const [tie, order] = process.env.ALPINE_RULE.split(','); _setRule(Number(tie), order); }
 import { resultsCsv } from '../../site/lib/results.js';
 import { loadVision } from './vision-loader.mjs';
 
