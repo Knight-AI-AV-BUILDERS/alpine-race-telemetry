@@ -28,8 +28,8 @@ The timecode setting under **Timecode clock** is explained below.
 
 1. **Timecode.** Each clip's left audio channel carries SMPTE linear timecode at 25 frames per second. The tool decodes it in the browser (a biphase-mark decoder written for this project) and fits media time to timecode with sub-millisecond residuals.
 2. **Camera motion.** For every second frame, the tool tracks corner features between frames (pyramidal Lucas-Kanade) and fits a similarity transform with RANSAC: pan, tilt, roll and zoom.
-3. **Camera passages.** A handheld camera pans fastest when the skier passes closest to it. Every athlete passes that same spot, so each camera gives one shared course point per athlete with an exact time. Candidate pan peaks are kept only when their fraction of the run agrees across athletes, which rejects whip-pans to find the skier.
-4. **Start and finish.** The highest camera holds still on the start until the skier pushes off; the run start is a fixed lag after its first pan. The finish is a fixed lag after the lowest camera's clip ends. Both lags were measured on the training athletes.
+3. **Camera passages.** A handheld camera pans fastest when the skier passes closest to it. Every athlete passes that same spot, so each camera gives one shared course point per athlete with an exact time. Pan peaks are grouped across athletes by their fraction of the run; the group most athletes share becomes the point (near-ties go to the stronger pan), which rejects whip-pans to find the skier.
+4. **Start and finish.** The highest camera holds still on the start until the skier pushes off; the run start is a fixed lag after its first pan, cross-checked against that camera's passage. The finish is a fixed lag after the lowest camera's clip ends. Both lags were measured on the training athletes.
 5. **Placing the shared points.** Each point's distance down the course is shared by every athlete. A gravity and drag model built from the course length and vertical drop supplies speeds at the passages, normalised by each athlete's own average speed. The points are then solved by least squares so that each athlete's segment lengths agree, with the course length fixed as the last point.
 6. **Curves.** Each athlete's distance over time is a monotone cubic curve through their own passage times at the shared points. Speed is its derivative. Gaps between athletes are compared at equal distance, never at equal time.
 
@@ -39,8 +39,11 @@ Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025
 
 | Athletes | Role | Speed MAE | Distance MAE | Run time error |
 |---|---|---|---|---|
-| ADRSEJ, ERIARV, RYACOC | calibration | 7.0 km/h | 13 m | 0.07 s |
-| KYLNEG, RIVRAD, SAMMOR | held out, never used for tuning | pending | pending | pending |
+| ADRSEJ, ERIARV, RYACOC | calibration | 6.3 km/h | 16 m | 0.07 s |
+| KYLNEG, RIVRAD, SAMMOR | first holdout | 9.6 km/h | 22 m | 0.19 s |
+| ALEKIL, BRYBEN, FREMOL | final holdout, untouched | pending | pending | pending |
+
+All six athletes were analysed together, as the tool would be used. The first holdout exposed two failure modes, an operator who pans before the push-off and a camera with two pan peaks, which were fixed with structural rules (no constants refit). Because those fixes were found on it, the first holdout is no longer fully independent; the final holdout is kept untouched for that reason.
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
 
@@ -49,7 +52,7 @@ Calibrated values: the timecode offset, the start and finish lags, the starting 
 - Inputs: the clips with athlete code and camera position in the file name, the course length, and the start and finish altitudes. No GPS, split times or camera locations.
 - Cameras are at fixed positions and the same position films every athlete.
 - The highest and lowest camera positions are included for each athlete.
-- **Timecode clock.** On the Beaver Creek clips the audio timecode runs 37 seconds ahead of the GPS clock, which is the TAI minus UTC difference. `time_utc` is the timecode minus this offset (editable in the tool); the raw timecode is kept in `time_video_tc`.
+- **Timecode clock.** On the Beaver Creek clips the audio timecode runs 37 seconds ahead of the organizers' GPS clock. That is exactly the difference between TAI and UTC, so the timecode generator was most likely set to TAI. The evidence: with the offset, every athlete's lowest-camera clip ends 0.3 to 0.8 s after their GPS finish, the highest camera shows the start house just before the GPS start, and each camera's passage lands at the same course distance for every athlete; without it, none of that holds. `time_utc` is the timecode minus this offset (37 s by default, editable); the raw timecode stays in `time_video_tc`. If you add your own athletes' GPS files (optional), the tool measures the offset from their start and finish times and applies it; on Beaver Creek it measures 37.01 s starting from no assumption.
 
 ## Known limitations
 

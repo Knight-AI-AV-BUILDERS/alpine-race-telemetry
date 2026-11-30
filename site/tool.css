@@ -30,3 +30,4 @@ figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
 #summary li { margin: 4px 0; }
 #downloads a { color: var(--a); margin-right: 14px; }
 @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } input[type=number] { width: 120px; } }
+.drop.small { padding: 8px 14px; font-size: 13px; }

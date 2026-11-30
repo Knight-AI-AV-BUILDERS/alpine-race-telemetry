@@ -2,10 +2,11 @@ import { parseClipName, readTimecode, surveyClip } from './lib/media.js';
 import { analyse, CAL } from './lib/analysis.js';
 import { resultsCsv } from './lib/results.js';
 import { compare, coachingSummary, timeAtDistance } from './lib/summary.js';
-import { fmtUtc } from './lib/ltc.js';
+import { parseGpsCsv, detectClockOffset, scoreAgainstGps } from './lib/gps.js';
 
 const $ = (id) => document.getElementById(id);
 const clips = []; // { file, athlete, pos, row, clock, survey }
+const gps = {};   // code -> parsed GPS (optional)
 let result = null, rows = [], playing = false;
 
 function addFiles(list) {
@@ -27,6 +28,13 @@ function addFiles(list) {
 }
 
 $('files').addEventListener('change', (e) => addFiles(e.target.files));
+$('gpsFiles').addEventListener('change', async (e) => {
+  for (const f of e.target.files) {
+    try { const g = parseGpsCsv(await f.text()); if (g.code) gps[g.code] = g; }
+    catch (err) { $('status').textContent = `${f.name}: ${err.message}`; }
+  }
+  $('status').textContent = `${Object.keys(gps).length} GPS file(s) loaded for checking: ${Object.keys(gps).join(', ')}.`;
+});
 $('drop').addEventListener('dragover', (e) => e.preventDefault());
 $('drop').addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
 
@@ -54,13 +62,38 @@ $('run').addEventListener('click', async () => {
     for (const c of clips) (athletes[c.athlete] ||= []).push({ pos: c.pos, clock: c.clock, survey: c.survey });
     const course = { length: Number($('length').value), startAltitude: Number($('startAlt').value), finishAltitude: Number($('finishAlt').value) };
     result = analyse(athletes, course, { cal });
+    const withGps = Object.fromEntries(Object.entries(gps).filter(([c]) => result.athletes[c]));
+    let clockNote = '';
+    if (Object.keys(withGps).length) {
+      const det = detectClockOffset(result, withGps, cal.clockOffsetS);
+      if (Number.isFinite(det.offset)) {
+        cal.clockOffsetS = Math.round(det.offset * 1000) / 1000;
+        $('offset').value = cal.clockOffsetS;
+        result = analyse(athletes, course, { cal });
+        clockNote = `Timecode clock offset measured from ${det.samples} start and finish times: ${cal.clockOffsetS.toFixed(3)} s (applied).`;
+      }
+    }
     result.course = course; result.cal = cal;
+    showGpsCheck(withGps, clockNote);
     showResults();
     $('status').textContent = 'Done. Pick two athletes and a camera to compare.';
   } catch (err) {
     $('status').textContent = `Could not analyse the clips: ${err.message}`;
   } finally { $('run').disabled = false; }
 });
+
+function showGpsCheck(withGps, note) {
+  const codes = Object.keys(withGps);
+  $('gpsCheck').hidden = codes.length === 0;
+  if (!codes.length) return;
+  $('gpsClock').textContent = note;
+  const td = (t) => { const e = document.createElement('td'); e.textContent = t; return e; };
+  $('gpsTable').tBodies[0].replaceChildren(...codes.map((c) => {
+    const s = scoreAgainstGps(result.athletes[c], withGps[c]), tr = document.createElement('tr');
+    tr.append(td(c), td(`${s.speedMae.toFixed(1)} km/h`), td(`${s.distanceMae.toFixed(0)} m`), td(`${s.startError >= 0 ? '+' : ''}${s.startError.toFixed(2)} s`));
+    return tr;
+  }));
+}
 
 function showResults() {
   const codes = Object.keys(result.athletes);
@@ -93,7 +126,8 @@ function refresh() {
     }
     cap.textContent = c ? `${code}, camera POS${pos}` : `${code}: no clip from POS${pos}`;
   }
-  const k = result.positions.indexOf(Number(pos)) + 1, pass = result.athletes[A].passages[k];
+  const ks = result.pointPos.map((p, j) => (p === Number(pos) ? j + 1 : -1)).filter((j) => j > 0);
+  const pass = ks.map((j) => result.athletes[A].passages[j]).find(Number.isFinite);
   if (ca) {
     const v = $('vidA'), target = Number.isFinite(pass) ? Math.max(0, mediaOf(ca, pass) - 2) : 0;
     const seek = () => { v.currentTime = target; };

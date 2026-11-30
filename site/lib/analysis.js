@@ -8,6 +8,7 @@ export const CAL = {
   startAfterPanOnset: 0.92,    // run start = first camera starts panning (push-off) + this
   panOnsetThreshold: 60,       // px/s above the still-camera baseline
   startBeforePos1Pass: 3.15,   // fallback when the first camera is not still before the start
+  startAgreement: 0.6,         // max disagreement (s) between the two start estimates before falling back
   finishAfterLastClipEnd: -0.55, // finish = end of the lowest camera's clip + this
   startSpeed: 12.3,            // m/s at the timing start (GPS zero is a rolling start)
   slopeResistance: 0.78,       // resistance as a fraction of the average slope in the gravity/drag prior;
@@ -69,10 +70,17 @@ function startFromClip(ci, cal) {
   const dt = median(t.slice(1).map((x, i) => x - t[i])) || 0.04;
   const still = Math.max(3, Math.round(1.0 / dt));
   const base = median(pan.slice(0, still));
+  const fromPassage = ci.cands[0].u - cal.startBeforePos1Pass;
   if (Number.isFinite(base) && base < cal.panOnsetThreshold) {
-    for (let i = still; i < pan.length; i++) if (pan[i] > base + cal.panOnsetThreshold) return ci.utc(t[i]) + cal.startAfterPanOnset;
+    for (let i = still; i < pan.length; i++) {
+      if (pan[i] > base + cal.panOnsetThreshold) {
+        const fromOnset = ci.utc(t[i]) + cal.startAfterPanOnset;
+        // an operator who moves before the push-off gives an early onset; trust the passage then
+        return Math.abs(fromOnset - fromPassage) <= cal.startAgreement ? fromOnset : fromPassage;
+      }
+    }
   }
-  return ci.cands[0].u - cal.startBeforePos1Pass;
+  return fromPassage;
 }
 
 /**
@@ -97,64 +105,86 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     start[c] = a ? startFromClip(a, cal) : NaN;
     finish[c] = b ? b.u1 + cal.finishAfterLastClipEnd : NaN;
   }
-  const K = positions.length + 2, t = codes.map(() => new Array(K).fill(NaN)), v = codes.map(() => new Array(K).fill(NaN));
-  // choose, per camera, the candidate peak whose run fraction agrees across athletes
-  const select = () => positions.forEach((pos, pi) => {
-    const tau = (c, u) => (Number.isFinite(start[c]) && Number.isFinite(finish[c]) ? (u - start[c]) / (finish[c] - start[c]) : NaN);
-    const top = codes.map((c) => clipInfo[`${c}:${pos}`]).map((ci, i) => (ci ? tau(codes[i], ci.cands[0].u) : NaN));
-    const mid = median(top);
-    codes.forEach((c, i) => {
-      const ci = clipInfo[`${c}:${pos}`];
-      t[i][pi + 1] = NaN;
-      if (!ci) return;
-      const scored = ci.cands.map((p) => ({ p, d: Math.abs(tau(c, p.u) - mid) }));
-      const best = scored.every((x) => !Number.isFinite(x.d)) ? { p: ci.cands[0], d: 0 } : scored.sort((x, y) => x.d - y.d)[0];
-      if (best.d <= cal.tauTolerance) { t[i][pi + 1] = best.p.u; ci.passage = best.p; }
-    });
-  });
-  select();
-  // athletes without the highest or lowest camera: borrow the field's median offset from a shared passage
-  for (const [store, edge] of [[start, 0], [finish, K - 1]]) {
-    codes.forEach((c, i) => {
+  // athletes without the highest or lowest camera: borrow the field's median offset from a top pan peak
+  for (const [store, order] of [[start, positions], [finish, [...positions].reverse()]]) {
+    codes.forEach((c) => {
       if (Number.isFinite(store[c])) return;
-      const ks = edge === 0 ? [...Array(K - 2).keys()].map((q) => q + 1) : [...Array(K - 2).keys()].map((q) => K - 2 - q);
-      for (const k of ks) {
-        if (!Number.isFinite(t[i][k])) continue;
-        const offs = codes.map((o, j) => (Number.isFinite(store[o]) && Number.isFinite(t[j][k]) ? store[o] - t[j][k] : NaN));
+      for (const pos of order) {
+        const mine = clipInfo[`${c}:${pos}`];
+        if (!mine) continue;
+        const offs = codes.map((o) => { const ci = clipInfo[`${o}:${pos}`]; return Number.isFinite(store[o]) && ci ? store[o] - ci.cands[0].u : NaN; });
         const m = median(offs);
-        if (Number.isFinite(m)) { store[c] = t[i][k] + m; break; }
+        if (Number.isFinite(m)) { store[c] = mine.cands[0].u + m; break; }
       }
     });
   }
-  select();   // again, now that every athlete has a start and finish to check run fractions against
+  // shared course points: every cluster of pan peaks that agrees across athletes (a camera can give two)
+  const tau = (c, u) => (u - start[c]) / (finish[c] - start[c]);
+  const minSupport = Math.max(1, Math.min(2, codes.length), Math.ceil(codes.length / 2));
+  const cols = [], pointPos = [];
+  for (const pos of positions) {
+    const cand = [];
+    codes.forEach((c, i) => { const ci = clipInfo[`${c}:${pos}`]; if (ci) ci.cands.forEach((p) => cand.push({ i, p, x: tau(c, p.u) })); });
+    const pool = cand.filter((q) => Number.isFinite(q.x));
+    const used = new Set(), clusters = [];
+    while (clusters.length < 3) {
+      let best = null;
+      for (const q of pool) {
+        if (used.has(q)) continue;
+        const near = pool.filter((r) => !used.has(r) && Math.abs(r.x - q.x) <= cal.tauTolerance / 2);
+        const support = new Set(near.map((r) => r.i)).size;
+        if (!best || support > best.support) best = { support, near };
+      }
+      if (!best || best.support < minSupport) break;
+      const mid = median(best.near.map((r) => r.x));
+      const strength = median(best.near.map((r) => r.p.pan));
+      const col = new Array(codes.length).fill(NaN);
+      codes.forEach((c, i) => {
+        const mine = pool.filter((r) => r.i === i && !used.has(r) && Math.abs(r.x - mid) <= cal.tauTolerance)
+          .sort((p1, p2) => Math.abs(p1.x - mid) - Math.abs(p2.x - mid));
+        if (mine.length) { col[i] = mine[0].p.u; used.add(mine[0]); }
+      });
+      best.near.forEach((r) => used.add(r));
+      clusters.push({ mid, col, support: best.support, strength });
+    }
+    // one point per camera: the cluster most athletes share; near-ties go to the stronger pan (closest approach)
+    if (clusters.length) {
+      const top = Math.max(...clusters.map((cl) => cl.support));
+      const pick = clusters.filter((cl) => cl.support >= top - 1).sort((p1, p2) => p2.strength - p1.strength)[0];
+      cols.push(pick.col); pointPos.push(pos);
+    }
+  }
+  const K = cols.length + 2;
+  const t = codes.map((c, i) => [start[c], ...cols.map((col) => col[i]), finish[c]]);
+  const v = codes.map(() => new Array(K).fill(NaN));
   codes.forEach((c, i) => {
-    t[i][0] = start[c]; t[i][K - 1] = finish[c];
-    let last = t[i][0];
+    let lastT = t[i][0];
     for (let k = 1; k < K - 1; k++) {
       if (!Number.isFinite(t[i][k])) continue;
-      if (!(t[i][k] > last) || !(t[i][k] < t[i][K - 1])) { t[i][k] = NaN; continue; }   // passages must run forward in time
-      last = t[i][k];
+      if (!(t[i][k] > lastT) || !(t[i][k] < t[i][K - 1])) { t[i][k] = NaN; continue; }   // passages must run forward in time
+      lastT = t[i][k];
     }
   });
-  // speeds at passages: vision where available, physics prior otherwise; robust across athletes
+  // speeds at passages: physics prior (optionally blended with vision); robust across athletes
   const models = codes.map((c) => physicsModel(L, drop, finish[c] - start[c], cal.startSpeed, cal.slopeResistance));
   const meanSpeed = codes.map((c) => L / (finish[c] - start[c]));
   const vn = codes.map(() => new Array(K).fill(NaN));
-  codes.forEach((c, i) => positions.forEach((pos, pi) => {
-    const ci = clipInfo[`${c}:${pos}`];
-    if (!ci || !ci.passage) return;
-    const vision = speedAt ? speedAt(c, pos, ci.passage) : NaN;
-    const prior = models[i].speed(t[i][pi + 1] - start[c]);
-    const w = cal.visionWeight;
-    const sp = Number.isFinite(vision) && vision > 0 ? Math.exp(w * Math.log(vision) + (1 - w) * Math.log(prior)) : prior;
-    vn[i][pi + 1] = sp / meanSpeed[i];
-  }));
+  codes.forEach((c, i) => {
+    for (let k = 1; k < K - 1; k++) {
+      if (!Number.isFinite(t[i][k])) continue;
+      const vision = speedAt ? speedAt(c, pointPos[k - 1], { u: t[i][k] }) : NaN;
+      const prior = models[i].speed(t[i][k] - start[c]);
+      const w = cal.visionWeight;
+      const sp = Number.isFinite(vision) && vision > 0 ? Math.exp(w * Math.log(vision) + (1 - w) * Math.log(prior)) : prior;
+      vn[i][k] = sp / meanSpeed[i];
+    }
+  });
   for (let k = 1; k < K - 1; k++) {
     const m = median(vn.map((r) => r[k]));
     codes.forEach((c, i) => { if (Number.isFinite(t[i][k])) v[i][k] = m * meanSpeed[i]; });
   }
   const { x } = placePoints(t, v, L);
-  const result = { points: x, positions, start, finish, athletes: {} };
+  const result = { points: x, positions, pointPos, start, finish, athletes: {} };
   codes.forEach((c, i) => {
     const curve = athleteCurve(t[i], x);
     const spans = Object.values(clipInfo).filter((ci) => ci.pos !== undefined && clipInfo[`${c}:${ci.pos}`] === ci)

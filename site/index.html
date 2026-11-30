@@ -36,6 +36,10 @@
         <input id="files" type="file" accept="video/mp4,video/quicktime,.mp4,.MP4,.mov" multiple>
         <span>Choose or drop timecoded clips, named like <code>ADRSEJ_251203_..._POS2.MP4</code>. They are read in this browser and never uploaded.</span>
       </label>
+      <label class="drop small">
+        <input id="gpsFiles" type="file" accept=".csv,text/csv" multiple>
+        <span>Optional: your own athletes' GPS files. Not needed for the analysis; if added, the tool checks the timecode clock against them and reports its accuracy.</span>
+      </label>
       <table id="clipTable" hidden><thead><tr><th>Athlete</th><th>Camera</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table>
       <button id="run" disabled>Analyse</button>
       <p id="status" class="note" role="status"></p>
@@ -56,6 +60,8 @@
       <svg id="chart" viewBox="0 0 900 260" role="img" aria-label="Speed of both athletes and the running time gap along the course"></svg>
       <h3>Coaching summary</h3>
       <ul id="summary"></ul>
+      <div id="gpsCheck" hidden><h3>Check against GPS</h3><p id="gpsClock" class="note"></p>
+        <table id="gpsTable"><thead><tr><th>Athlete</th><th>Speed error (mean)</th><th>Distance error (mean)</th><th>Start error</th></tr></thead><tbody></tbody></table></div>
       <h3>Results files</h3>
       <p id="downloads"></p>
       <details><summary>How this is estimated</summary>

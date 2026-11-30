@@ -100,8 +100,8 @@ def main(A, B, survey_dir, res_dir, out):
         rA, rB = Reader(DATA + na), Reader(DATA + nb)
         ua0 = ia - OFFSET
         u_start = max(ua0, ra["u"][0]); u_end = min(ia + sa * enda - OFFSET, ra["u"][-1])
-        k = passages["positions"].index(pos) + 1
-        pa = passages["athletes"][A][k]
+        ks = [j + 1 for j, p in enumerate(passages["pointPos"]) if p == pos]
+        pa = next((passages["athletes"][A][j] for j in ks if passages["athletes"][A][j] is not None), None)
         if pa is None:
             continue
         u_start, u_end = max(u_start, pa - 6.0), min(u_end, pa + 4.0)   # the skier is in frame around the passage

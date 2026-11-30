@@ -21,7 +21,7 @@ const cal = { ...CAL, ...(process.env.ALPINE_CAL ? JSON.parse(process.env.ALPINE
 const speedAt = process.env.ALPINE_VISION ? loadVision(process.env.ALPINE_VISION, Number(process.env.ALPINE_BODY || 1.284)) : null;
 const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) }, { cal, speedAt });
 console.log('points', res.points.map((x) => Math.round(x)).join(' '));
-writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));
+writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, pointPos: res.pointPos, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));
 for (const [code, a] of Object.entries(res.athletes)) {
   writeFileSync(path.join(out, `${code}.csv`), resultsCsv(code, a, { clockOffsetS: CAL.clockOffsetS }));
   console.log(code, 'passages found', a.passages.filter(Number.isFinite).length - 2, 'spans', a.spans.map(([p, q]) => (q - p).toFixed(1)).join('+'));

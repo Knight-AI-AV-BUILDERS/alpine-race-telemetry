@@ -28,12 +28,16 @@ try {
   page.on('console', (m) => { if (m.type() === 'error') report.errors.push(m.text()); });
   await page.goto(process.env.ALPINE_BASE_URL || `http://127.0.0.1:${srv.address().port}/`);
   await page.setInputFiles('#files', names.map((n) => path.join(data, n)));
+  if (process.env.ALPINE_GPS) await page.setInputFiles('#gpsFiles', process.env.ALPINE_GPS.split(';').map((n) => path.join(data, n)));
   report.listed = await page.locator('#clipTable tbody tr').count();
   await page.click('#run');
   await page.waitForSelector('#results:not([hidden])', { timeout: 30 * 60 * 1000 });
   report.status = await page.textContent('#status');
   report.summary = await page.locator('#summary li').allTextContents();
   report.downloads = await page.locator('#downloads a').allTextContents();
+  report.gpsClock = await page.textContent('#gpsClock');
+  report.gpsRows = await page.locator('#gpsTable tbody tr').allTextContents();
+  report.offsetField = await page.inputValue('#offset');
   await page.screenshot({ path: path.join(out, 'results.png'), fullPage: true });
   await page.selectOption('#pos', { index: 1 });
   await page.waitForFunction(() => document.getElementById('vidA').readyState >= 2);
