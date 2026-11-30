@@ -96,20 +96,45 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     start[c] = a ? startFromClip(a, cal) : NaN;
     finish[c] = b ? b.u1 + cal.finishAfterLastClipEnd : NaN;
   }
-  // choose, per camera, the candidate peak whose run fraction agrees across athletes
   const K = positions.length + 2, t = codes.map(() => new Array(K).fill(NaN)), v = codes.map(() => new Array(K).fill(NaN));
-  positions.forEach((pos, pi) => {
-    const tau = (c, u) => (u - start[c]) / (finish[c] - start[c]);
+  // choose, per camera, the candidate peak whose run fraction agrees across athletes
+  const select = () => positions.forEach((pos, pi) => {
+    const tau = (c, u) => (Number.isFinite(start[c]) && Number.isFinite(finish[c]) ? (u - start[c]) / (finish[c] - start[c]) : NaN);
     const top = codes.map((c) => clipInfo[`${c}:${pos}`]).map((ci, i) => (ci ? tau(codes[i], ci.cands[0].u) : NaN));
     const mid = median(top);
     codes.forEach((c, i) => {
       const ci = clipInfo[`${c}:${pos}`];
+      t[i][pi + 1] = NaN;
       if (!ci) return;
-      const best = ci.cands.map((p) => ({ p, d: Math.abs(tau(c, p.u) - mid) })).sort((x, y) => x.d - y.d)[0];
+      const scored = ci.cands.map((p) => ({ p, d: Math.abs(tau(c, p.u) - mid) }));
+      const best = scored.every((x) => !Number.isFinite(x.d)) ? { p: ci.cands[0], d: 0 } : scored.sort((x, y) => x.d - y.d)[0];
       if (best.d <= cal.tauTolerance) { t[i][pi + 1] = best.p.u; ci.passage = best.p; }
     });
   });
-  codes.forEach((c, i) => { t[i][0] = start[c]; t[i][K - 1] = finish[c]; });
+  select();
+  // athletes without the highest or lowest camera: borrow the field's median offset from a shared passage
+  for (const [store, edge] of [[start, 0], [finish, K - 1]]) {
+    codes.forEach((c, i) => {
+      if (Number.isFinite(store[c])) return;
+      const ks = edge === 0 ? [...Array(K - 2).keys()].map((q) => q + 1) : [...Array(K - 2).keys()].map((q) => K - 2 - q);
+      for (const k of ks) {
+        if (!Number.isFinite(t[i][k])) continue;
+        const offs = codes.map((o, j) => (Number.isFinite(store[o]) && Number.isFinite(t[j][k]) ? store[o] - t[j][k] : NaN));
+        const m = median(offs);
+        if (Number.isFinite(m)) { store[c] = t[i][k] + m; break; }
+      }
+    });
+  }
+  select();   // again, now that every athlete has a start and finish to check run fractions against
+  codes.forEach((c, i) => {
+    t[i][0] = start[c]; t[i][K - 1] = finish[c];
+    let last = t[i][0];
+    for (let k = 1; k < K - 1; k++) {
+      if (!Number.isFinite(t[i][k])) continue;
+      if (!(t[i][k] > last) || !(t[i][k] < t[i][K - 1])) { t[i][k] = NaN; continue; }   // passages must run forward in time
+      last = t[i][k];
+    }
+  });
   // speeds at passages: vision where available, physics prior otherwise; robust across athletes
   const models = codes.map((c) => physicsModel(L, drop, finish[c] - start[c], cal.startSpeed, cal.slopeResistance));
   const meanSpeed = codes.map((c) => L / (finish[c] - start[c]));
