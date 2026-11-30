@@ -1,46 +1,66 @@
 # Alpine Race Telemetry
 
-Private source handoff for a reusable, local-first alpine video review prototype.
+GPS-style Downhill analysis from coaches' video alone. Drop in timecoded clips of any racer, enter the course length and the start and finish altitudes, and get live speed and run time on the video, a side-by-side of two athletes lined up at the same point on the course, the running time gain or loss, a coaching summary, and a results CSV per athlete.
 
-Open `site/index.html` to explore two **simulated** 15-second sequences: Downhill and Super-G. The vector scenes, subject tracks, speed values, reference times and coaching comparisons are fictional interface fixtures. They are not athlete measurements or interpolated race footage. A 240-tick presentation grid is available for inspection; it is not evidence of 240 fps video or display performance.
+It is a coaching estimate, not an official timing system.
 
-## Source handoff status
+Live tool: https://alpine-race-telemetry.pages.dev (Cloudflare Pages). Everything runs in your browser; clips are never uploaded.
 
-This import preserves the existing prototype's browser and model source. No footage, evidence files, private research links, credentials, environment files, machine-specific validation scripts or deployment state are included. Successful runtime validation is not claimed by this initial import. Public deployment and challenge submission are separate steps.
+## Run it on new video
 
-The viewer has no third-party JavaScript, analytics or network requests in its source. Frame-bundle files selected by the user are read locally. Do not include a user's footage or annotations in a public build.
+1. Open the tool in a current desktop Chrome or Edge (WebCodecs is required).
+2. Enter the course length in metres and the start and finish altitudes.
+3. Choose or drop the clips. Name them `ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4` (for example `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4`); the athlete code and camera position are read from the name. Include the highest and lowest camera positions for each athlete: they anchor the run start and finish.
+4. Press **Analyse**. Clips are processed three at a time; about 15 to 20 seconds per clip on a typical laptop.
+5. Pick athlete A, athlete B and a camera, then press **Play**. Download the results CSVs under **Results files**.
 
-## Quick start
+The timecode setting under **Timecode clock** is explained below.
 
-Use a current desktop browser to open `site/index.html`. Play a sequence, switch discipline, scrub or step frames. The same scene remains available for inspection when playback ends. Only the decorative scrubber trail uses a blur filter.
+## What it produces
 
-The `demo/public-preview` branch prepares a more legible static preview, explicit simulation provenance, an example tracking gap, local-file loading and decode-retry states, and a missing-page view. Publish only the six allowlisted files inside `site/`; no compilation or dependency installation is required. Public deployment is held for copy review and runtime validation. The repository root, documentation, tests, media helper and user-selected bundles are not public deployment assets.
+- **Live overlays** on each clip: speed, run time, distance down the course, and whether the value is near a camera passage or interpolated.
+- **Side-by-side**: athlete B's clip is kept at the same course point as athlete A while A plays, with the running gap shown.
+- **Speed and gap chart** along the course, with stretches that have no footage shaded.
+- **Coaching summary**: who leads at the end, the sections where most time changed hands and the speed difference behind it, where the runs were level, and where the estimate is less certain.
+- **Results CSV per athlete**, 10 rows per second over the covered part of the run: `athlete, time_utc, run_elapsed_s, distance_m, speed_kmh`, plus `confidence`, `source` (measured or estimated) and `time_video_tc` (the raw audio timecode).
 
-The dependency-free model controls can be run with an existing Node.js installation:
+## Approach
 
-```sh
-node --test tests/model.test.cjs
-```
+1. **Timecode.** Each clip's left audio channel carries SMPTE linear timecode at 25 frames per second. The tool decodes it in the browser (a biphase-mark decoder written for this project) and fits media time to timecode with sub-millisecond residuals.
+2. **Camera motion.** For every second frame, the tool tracks corner features between frames (pyramidal Lucas-Kanade) and fits a similarity transform with RANSAC: pan, tilt, roll and zoom.
+3. **Camera passages.** A handheld camera pans fastest when the skier passes closest to it. Every athlete passes that same spot, so each camera gives one shared course point per athlete with an exact time. Candidate pan peaks are kept only when their fraction of the run agrees across athletes, which rejects whip-pans to find the skier.
+4. **Start and finish.** The run start is a fixed lag before the highest camera's passage; the finish is a fixed lag after the lowest camera's clip ends. Both lags were measured on the training athletes.
+5. **Placing the shared points.** Each point's distance down the course is shared by every athlete. A gravity and drag model built from the course length and vertical drop supplies speeds at the passages, normalised by each athlete's own average speed. The points are then solved by least squares so that each athlete's segment lengths agree, with the course length fixed as the last point.
+6. **Curves.** Each athlete's distance over time is a monotone cubic curve through their own passage times at the shared points. Speed is its derivative. Gaps between athletes are compared at equal distance, never at equal time.
 
-`tools/verify-demo.mjs` is a separate, explicitly headless UI control for the preview. It uses existing Playwright and browser installations supplied by environment variables, writes screenshots to a new private evidence folder, and uses only generated fixtures. It checks both simulations, a phone viewport, malformed-manifest handling, a controlled decoding failure and retry, and blank unmeasured values. Run it only after the host's memory/resource admission rules allow it. Its presence is not a claim that it has passed.
+## Accuracy against GPS
 
-## Reuse with authorized footage
+Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each CSV row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input.
 
-The optional Python helper requires an existing environment with PyAV and Pillow for extraction, OpenCV and NumPy for tracking proposals, and imageio-ffmpeg for the optical-flow baseline. It does not install or download dependencies, models or footage.
+| Athletes | Role | Speed MAE | Distance MAE | Run time error |
+|---|---|---|---|---|
+| ADRSEJ, ERIARV, RYACOC | calibration | 7.1 km/h | 14 m | 0.38 s |
+| KYLNEG, RIVRAD, SAMMOR | held out, never used for tuning | pending | pending | pending |
 
-```sh
-python tools/media.py probe path/to/source.mp4
-python tools/media.py extract path/to/source.mp4 --seconds 12 --discipline DH --title 'Downhill / Selected shot' --out local-data/downhill
-```
+Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
 
-Select the generated folder in **Open frame bundle**. Each image retains its original presentation timestamp. Pause on an original frame, name the continuous shot and mark the subject. Use a new shot label after a cut and mark gaps during occlusion. Export annotations to keep them with their matching frame files.
+## Inputs and assumptions
 
-Reference comparison needs at least two equivalent visible landmarks with reference elapsed times and written evidence. Opponent telemetry is not required. Delta between landmarks assumes proportional progress and is an estimate, not a reconstructed physical track. Missing speed or comparison evidence stays blank. Speed needs a visible reading or defensible calibration; moving-camera pixel displacement is not km/h.
+- Inputs: the clips with athlete code and camera position in the file name, the course length, and the start and finish altitudes. No GPS, split times or camera locations.
+- Cameras are at fixed positions and the same position films every athlete.
+- The highest and lowest camera positions are included for each athlete.
+- **Timecode clock.** On the Beaver Creek clips the audio timecode runs 37 seconds ahead of the GPS clock, which is the TAI minus UTC difference. `time_utc` is the timecode minus this offset (editable in the tool); the raw timecode is kept in `time_video_tc`.
 
-An optional, separately rendered expanded clip can be attached after alignment review. Original pixels remain authoritative at coincident timestamps. Intermediate images are labeled **Synthesized pixels**. The basic optical-flow and tracking helpers are proposals requiring human review, not validated athlete tracking or reconstruction systems. Do not synthesize across camera cuts.
+## Known limitations
 
-## Limits
+- Between camera passages, speed comes from the course-level model, so short local changes (a turn, a jump landing) are smoothed out.
+- Accuracy depends on clean passages; a camera that never shows the skier passing close loses its point.
+- The model was calibrated on one course; a course with a very different profile may need recalibration.
+- Processing needs Chrome or Edge with WebCodecs; Safari and Firefox are not supported yet.
 
-Short, silent local image bundles only. No opponent-data feed, automatic OCR, automatic scene detection, cloud processing or accuracy guarantee. Device refresh rate limits full-speed presentation. Native, large-text, accessibility and real-race acceptance are not established by the source handoff. Local imports are intended for desktop Chromium browsers with directory selection support.
+## Repository
 
-The media helper includes `probe`, `extract`, `interpolate`, `track` and `speed` subcommands. Use `--help` to see explicit inputs and bounds. Keep source media and generated output outside version control.
+- `site/`: the deployed tool (static files on Cloudflare Pages). `site/lib/` holds the timecode decoder, camera motion, analysis engine, results writer and coaching summary.
+- `tests/`: unit tests (`npm test`) and headless-browser checks on real clips.
+- `lab/`: the offline Python prototypes used to develop and score the method. Organizer footage and GPS are not included.
+- `site/simulation.html`: the earlier interface prototype with fictional data.
