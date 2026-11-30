@@ -1,0 +1,35 @@
+// Decode encoded frames with WebCodecs and estimate camera motion (runs in a worker or the page).
+import { grayFromRGBA, pyramid, cameraMotion } from './flow.js';
+
+export async function surveyDemuxed(d, { width = 480, stride = 2, onProgress } = {}) {
+  const canvas = new OffscreenCanvas(width, Math.round((width * 9) / 16));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const series = [];
+  let prev = null, n = 0, count = 0, err = null;
+  const handle = (frame) => {
+    const keep = n++ % stride === 0;
+    if (!keep) { frame.close(); return; }
+    const t = frame.timestamp / 1e6;
+    const h = Math.round((frame.displayHeight * width) / frame.displayWidth);
+    if (canvas.height !== h) canvas.height = h;
+    ctx.drawImage(frame, 0, 0, width, h);
+    frame.close();
+    const pyr = pyramid(grayFromRGBA(ctx.getImageData(0, 0, width, h).data, width, h));
+    if (prev) {
+      const r = cameraMotion(prev, pyr);
+      series.push({ t, M: r ? r.M : null, inliers: r ? r.inliers : 0 });
+    }
+    prev = pyr;
+    if (onProgress && ++count % 25 === 0) onProgress(t);
+  };
+  const decoder = new VideoDecoder({ output: handle, error: (e) => { err = e; } });
+  decoder.configure({ ...d.config, optimizeForLatency: false });
+  for (const c of d.chunks) {
+    while (decoder.decodeQueueSize > 30) await new Promise((r) => setTimeout(r, 1));
+    decoder.decode(new EncodedVideoChunk({ type: c.key ? 'key' : 'delta', timestamp: c.ts, duration: c.dur, data: c.data }));
+    if (err) throw err;
+  }
+  await decoder.flush();
+  decoder.close();
+  return { width, series };
+}

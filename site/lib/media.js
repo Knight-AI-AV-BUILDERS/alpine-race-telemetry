@@ -1,7 +1,7 @@
 // Reading coaches' clips in the browser: timecode from the audio, camera motion from the video.
 // Needs the global MP4Box (mp4box.js, loaded by the page) and WebCodecs (Chrome, Edge).
 import { clipClock } from './ltc.js';
-import { grayFromRGBA, pyramid, cameraMotion } from './flow.js';
+import { surveyDemuxed } from './survey-core.js';
 
 export function parseClipName(name) {
   // ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4, e.g. ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4
@@ -31,8 +31,8 @@ function decoderDescription(mp4, trackId) {
   return undefined;
 }
 
-// Calls onFrame(timeSeconds, VideoFrame) for every decoded frame; the callback must close the frame.
-export async function decodeVideo(file, onFrame, { stride = 1 } = {}) {
+// Demux on the main thread (mp4box is a classic script): decoder config plus encoded frames.
+export async function demux(file) {
   const buf = await file.arrayBuffer();
   buf.fileStart = 0;
   const mp4 = MP4Box.createFile();
@@ -42,8 +42,7 @@ export async function decodeVideo(file, onFrame, { stride = 1 } = {}) {
     mp4.onError = reject;
     mp4.onReady = (i) => {
       info = i;
-      const tr = i.videoTracks[0];
-      mp4.setExtractionOptions(tr.id, null, { nbSamples: Infinity });
+      mp4.setExtractionOptions(i.videoTracks[0].id, null, { nbSamples: Infinity });
       mp4.start();
     };
     mp4.onSamples = (id, user, s) => { samples.push(...s); };
@@ -52,46 +51,27 @@ export async function decodeVideo(file, onFrame, { stride = 1 } = {}) {
     resolve();
   });
   const tr = info.videoTracks[0];
-  let n = 0, err = null;
-  const decoder = new VideoDecoder({
-    output: (frame) => {
-      const keep = n++ % stride === 0;
-      if (keep) onFrame(frame.timestamp / 1e6, frame); else frame.close();
-    },
-    error: (e) => { err = e; },
-  });
-  decoder.configure({ codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height,
-    description: decoderDescription(mp4, tr.id), optimizeForLatency: false });
-  for (const s of samples) {
-    while (decoder.decodeQueueSize > 30) await new Promise((r) => setTimeout(r, 1));
-    decoder.decode(new EncodedVideoChunk({ type: s.is_sync ? 'key' : 'delta',
-      timestamp: (1e6 * s.cts) / s.timescale, duration: (1e6 * s.duration) / s.timescale, data: s.data }));
-    if (err) throw err;
-  }
-  await decoder.flush();
-  decoder.close();
-  return { width: tr.video.width, height: tr.video.height, frames: samples.length,
-    fps: samples.length / (tr.duration / tr.timescale) };
+  const chunks = samples.map((s) => ({ key: s.is_sync, ts: (1e6 * s.cts) / s.timescale, dur: (1e6 * s.duration) / s.timescale,
+    data: s.data.buffer.slice(s.data.byteOffset, s.data.byteOffset + s.data.byteLength) }));
+  return { config: { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description: decoderDescription(mp4, tr.id) },
+    chunks, frames: samples.length, fps: samples.length / (tr.duration / tr.timescale) };
 }
 
-// Camera motion series at analysis width: [{ t, M:[6], inliers }]
+// Camera motion series [{ t, M, inliers }] at analysis width, in a Web Worker when possible.
 export async function surveyClip(file, { width = 480, stride = 2, onProgress } = {}) {
-  const canvas = new OffscreenCanvas(width, Math.round((width * 9) / 16));
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const out = [];
-  let prev = null, count = 0;
-  const meta = await decodeVideo(file, (t, frame) => {
-    const h = Math.round((frame.displayHeight * width) / frame.displayWidth);
-    if (canvas.height !== h) canvas.height = h;
-    ctx.drawImage(frame, 0, 0, width, h);
-    frame.close();
-    const pyr = pyramid(grayFromRGBA(ctx.getImageData(0, 0, width, h).data, width, h));
-    if (prev) {
-      const r = cameraMotion(prev, pyr);
-      out.push({ t, M: r ? r.M : null, inliers: r ? r.inliers : 0 });
-    }
-    prev = pyr;
-    if (onProgress && ++count % 25 === 0) onProgress(t);
-  }, { stride });
-  return { ...meta, width, series: out };
+  const d = await demux(file);
+  const meta = { width: d.config.codedWidth, height: d.config.codedHeight, frames: d.frames, fps: d.fps };
+  if (typeof Worker === 'undefined') return { ...meta, ...(await surveyDemuxed(d, { width, stride, onProgress })) };
+  const worker = new Worker(new URL('./survey-worker.js', import.meta.url), { type: 'module' });
+  try {
+    return await new Promise((resolve, reject) => {
+      worker.onmessage = (e) => {
+        if (e.data.progress !== undefined) { if (onProgress) onProgress(e.data.progress); }
+        else if (e.data.error) reject(new Error(e.data.error));
+        else resolve({ ...meta, ...e.data.result });
+      };
+      worker.onerror = (e) => reject(new Error(e.message || 'survey worker failed'));
+      worker.postMessage({ demuxed: d, width, stride }, d.chunks.map((c) => c.data));
+    });
+  } finally { worker.terminate(); }
 }

@@ -35,13 +35,21 @@ $('run').addEventListener('click', async () => {
   const cal = { ...CAL, clockOffsetS: Number($('offset').value) };
   try {
     for (const c of clips) {
-      const cell = c.row.children[3];
-      if (!c.clock) { cell.textContent = 'reading timecode'; c.clock = await readTimecode(c.file); }
-      if (!c.survey) {
-        c.survey = await surveyClip(c.file, { onProgress: (t) => { cell.textContent = `camera motion ${t.toFixed(0)} s`; } });
-      }
-      cell.textContent = `timecode ${c.clock.first} to ${c.clock.last}`;
+      if (!c.clock) { c.row.children[3].textContent = 'reading timecode'; c.clock = await readTimecode(c.file); }
+      c.row.children[3].textContent = c.survey ? `timecode ${c.clock.first} to ${c.clock.last}` : 'queued';
     }
+    // camera motion: a few clips at a time, each in its own worker
+    const queue = clips.filter((c) => !c.survey);
+    const lanes = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
+    let done = clips.length - queue.length;
+    await Promise.all(Array.from({ length: lanes }, async () => {
+      while (queue.length) {
+        const c = queue.shift(), cell = c.row.children[3];
+        c.survey = await surveyClip(c.file, { onProgress: (t) => { cell.textContent = `camera motion ${t.toFixed(0)} s`; } });
+        cell.textContent = `timecode ${c.clock.first} to ${c.clock.last}`;
+        $('status').textContent = `Analysed ${++done} of ${clips.length} clips.`;
+      }
+    }));
     const athletes = {};
     for (const c of clips) (athletes[c.athlete] ||= []).push({ pos: c.pos, clock: c.clock, survey: c.survey });
     const course = { length: Number($('length').value), startAltitude: Number($('startAlt').value), finishAltitude: Number($('finishAlt').value) };
