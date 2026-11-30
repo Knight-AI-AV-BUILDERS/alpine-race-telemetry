@@ -26,7 +26,7 @@ try {
   await context.route(/^https?:\/\//,route=>{report.unexpectedRequests.push(route.request().url());return route.abort();});
   const loaded=async n=>page.waitForFunction(n=>document.querySelector('#film').dataset.frame===String(n),n,{timeout:5000});
   const text=async(id,re)=>assert.match(await page.locator('#'+id).textContent(),re);
-  await page.goto(pathToFileURL(path.join(root,'site/index.html')).href);
+  await page.goto(pathToFileURL(path.join(root,'site/simulation.html')).href);
   await loaded(0);await text('provenanceNote',/fictional/);
   await page.locator('#scrub').fill('950');await loaded(950);
   assert.equal(await page.locator('#film').getAttribute('data-timestamp-us'),'3958333');

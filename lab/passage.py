@@ -61,6 +61,17 @@ def skier_at(frames: list, i: int, gap: int = 3):
         if area < 30 or bh > 0.6 * h or bw > 0.4 * w:
             continue
         cx, cy = cent[k]
+        if x <= 1 or y <= 1 or x + bw >= w - 1 or y + bh >= h - 1:
+            continue                      # touches the frame edge: foreground object or cut-off
+        if not 0.5 <= bw / max(bh, 1) <= 3.5:
+            continue                      # a tucked skier with skis is wider than tall, not a pole
+        pad = int(max(bw, bh))
+        ring = g[max(0, y - pad):y + bh + pad, max(0, x - pad):x + bw + pad].astype(float)
+        inner = np.zeros_like(ring, bool)
+        inner[min(pad, y):min(pad, y) + bh, min(pad, x):min(pad, x) + bw] = True
+        surround = ring[~inner]
+        if surround.size == 0 or np.median(surround) < np.percentile(g, 55) or surround.std() > 40:
+            continue                      # the skier sits on bright, smooth snow, not trees or fences
         off = np.hypot((cx - w / 2) / w, (cy - h / 2) / h)
         s = np.sqrt(area) - 120 * off
         if s > score:
@@ -91,7 +102,10 @@ def passage(path: str, survey: dict, n_candidates: int = 3, half_window: float =
         boxes = [b for b in boxes if b is not None and b[4] < 0.25]
         if len(boxes) < 3:
             continue
-        hpx = float(np.median([b[3] for b in boxes]))
+        hs = np.array([b[3] for b in boxes])
+        if np.median(np.abs(hs - np.median(hs))) > 0.25 * np.median(hs):
+            continue                      # inconsistent size across the window: not one tracked skier
+        hpx = float(np.median(hs))
         cand = dict(t=float(t[j]), pan=float(ps[j]), h=hpx, n=len(boxes),
                     speed=BODY_HEIGHT_M * float(ps[j]) / hpx)
         if best is None or hpx > best["h"]:

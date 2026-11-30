@@ -5,7 +5,7 @@ import { grayFromRGBA, pyramid, cameraMotion } from './flow.js';
 
 export function parseClipName(name) {
   // ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4, e.g. ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4
-  const m = /^([A-Z]{3,8})_.*_POS(\d+)\.(mp4|mov)$/i.exec(name);
+  const m = /^([A-Za-z]{3,8})_[A-Za-z0-9_-]*_POS(\d{1,2})\.(mp4|mov)$/i.exec(name);
   return m ? { athlete: m[1].toUpperCase(), pos: Number(m[2]) } : null;
 }
 

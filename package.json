@@ -5,5 +5,6 @@
   "description": "Local alpine video review prototype with clearly labeled simulated scenes",
   "scripts": {
     "test": "node --test tests/model.test.cjs"
-  }
+  },
+  "type": "module"
 }

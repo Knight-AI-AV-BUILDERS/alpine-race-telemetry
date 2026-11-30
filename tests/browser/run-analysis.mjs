@@ -1,0 +1,24 @@
+// Runs the browser analysis on browser survey JSONs (from run-media.mjs) and writes results CSVs.
+// Usage: node run-analysis.mjs <survey dir> <out dir> <course length> <start alt> <finish alt>
+import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { analyse, CAL } from '../../site/lib/analysis.js';
+import { resultsCsv } from '../../site/lib/results.js';
+
+const [dir, out, L, sa, fa] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const athletes = {};
+for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+  const r = JSON.parse(readFileSync(path.join(dir, f), 'utf8'));
+  if (!r.parsed) continue;
+  const series = r.series.map(([t, ...rest]) => ({ t, M: Number.isFinite(rest[0]) ? rest.slice(0, 6) : null, inliers: rest[6] }));
+  (athletes[r.parsed.athlete] ||= []).push({ pos: r.parsed.pos, clock: { slope: r.slope, intercept: r.intercept },
+    survey: { width: 480, series } });
+}
+const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) });
+console.log('points', res.points.map((x) => Math.round(x)).join(' '));
+writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));
+for (const [code, a] of Object.entries(res.athletes)) {
+  writeFileSync(path.join(out, `${code}.csv`), resultsCsv(code, a, { clockOffsetS: CAL.clockOffsetS }));
+  console.log(code, 'passages found', a.passages.filter(Number.isFinite).length - 2, 'spans', a.spans.map(([p, q]) => (q - p).toFixed(1)).join('+'));
+}

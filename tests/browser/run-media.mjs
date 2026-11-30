@@ -11,10 +11,13 @@ const data = 'Z:/alpine-data/organizer-20261201';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.MP4': 'video/mp4', '.mp4': 'video/mp4' };
 const srv = http.createServer((q, s) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
-  const f = u.startsWith('/data/') ? path.join(data, u.slice(6)) : path.join(repo, u);
+  const root = u.startsWith('/data/') ? path.resolve(data) : path.resolve(repo);
+  const f = path.resolve(root, '.' + (u.startsWith('/data/') ? u.slice(5) : u));
+  if (f !== root && !f.startsWith(root + path.sep)) { s.writeHead(403); s.end(); return; }
   try { statSync(f); s.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' }); createReadStream(f).pipe(s); }
   catch { s.writeHead(404); s.end(); }
-}).listen(0);
+});
+await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const port = srv.address().port;
 const name = process.argv[2];
 const browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });

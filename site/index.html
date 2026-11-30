@@ -4,69 +4,64 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Explore a simulated alpine run, inspect individual frames and compare illustrative section timing. A reusable local video review prototype.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Alpine Race Telemetry - Interactive simulation</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="model.js" defer></script><script src="app.js" defer></script>
+  <meta name="description" content="Video-only Downhill telemetry for coaches: speed, distance and time gained or lost, from timecoded clips.">
+  <title>Alpine Race Telemetry</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="tool.css">
+  <script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js" integrity="sha384-9oK16t6TCKqCB5OpB/LwRkNa48prlRFQPTYw8tb9uj699JvQ1wjxIq7YO8Z4hn3a" crossorigin="anonymous"></script>
+  <script type="module" src="tool.js"></script>
 </head>
 <body>
-  <a class="skip" href="#workspace">Skip to the run</a>
   <header class="mast">
-    <div class="mark" aria-hidden="true"><svg viewBox="0 0 34 34"><path d="M2 26 13 7l6 10 4-7 9 16H2Z M7 21h19" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
-    <div><h1>Alpine Race Telemetry</h1><p>Follow the run. Inspect the frame. Compare the section.</p></div>
-    <div class="disciplines" aria-label="Simulated discipline"><button id="dh" aria-pressed="true">Downhill</button><button id="sg" aria-pressed="false">Super-G</button></div>
+    <div>
+      <h1>Alpine Race Telemetry</h1>
+      <p>GPS-style Downhill analysis from coaches' video alone. A coaching estimate, not official timing.</p>
+    </div>
   </header>
-  <div class="demo-note"><span class="demo-dot" aria-hidden="true"></span><p><strong id="provenanceTitle">Interactive simulation</strong> <span id="provenanceNote">The scenes and measurements are fictional. No athlete data is shown.</span></p><span class="duration" id="clipLength">15-second examples</span></div>
-  <noscript><p class="fallback">Enable JavaScript to play the simulation and inspect frames. No footage is loaded from a server.</p></noscript>
-  <main class="layout" id="workspace" tabindex="-1">
-    <section class="instrument" aria-label="Race analysis">
-      <div class="instrument-title"><span id="stageTitle">Downhill / Upper pitch</span><span id="reviewMode">Simulation / frame inspection</span></div>
-      <div class="scene" id="scene">
-        <canvas id="film" width="1280" height="720" aria-label="Selected race frame and subject track"></canvas>
-        <div class="frame-top"><span class="signal" id="origin">Simulated scene</span><span class="mono" id="frame">Frame 0000</span></div>
-        <div class="scene-state" id="sceneState" role="status" hidden><p id="decodeStatus"></p><button id="retry" hidden>Retry selected frame</button></div>
-        <div class="hud">
-          <div><span>Estimated speed</span><strong id="speed">-</strong><small id="speedUnit">km/h</small></div>
-          <div><span>Clip elapsed</span><strong id="elapsed">00.00</strong><small>s</small></div>
-          <div><span>Vs. reference</span><strong id="delta">-</strong><small id="deltaUnit">s</small></div>
-        </div>
+  <main>
+    <section class="card" id="setup">
+      <h2>1. Course</h2>
+      <div class="grid">
+        <label>Course length (m)<input id="length" type="number" min="200" max="6000" step="1" value="2349"></label>
+        <label>Start altitude (m)<input id="startAlt" type="number" step="1" value="3459"></label>
+        <label>Finish altitude (m)<input id="finishAlt" type="number" step="1" value="2846"></label>
       </div>
-      <div class="transport" aria-label="Playback and frame controls">
-        <div class="transport-head">
-          <div class="playback"><button id="play" class="play">▶ Play sequence</button><button id="back" class="step" aria-label="Previous frame" title="Previous frame (Left)">‹</button><button id="next" class="step" aria-label="Next frame" title="Next frame (Right)">›</button></div>
-          <label class="select-label">Playback <select id="rate"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></label>
-          <label class="select-label">Frames <select id="mode"><option value="expanded">240-grid preview</option><option value="original">60-grid preview</option></select></label>
-          <button id="gapExample" class="quiet">Inspect a tracking gap</button>
-        </div>
-        <div class="scrub" id="scrubWrap"><div class="rail"></div><div class="rail-fill" id="fill"></div><div class="rail-trail" id="trail"></div><input id="scrub" type="range" min="0" max="3600" step="1" value="0" aria-label="Select frame"></div>
-        <div class="time-row mono"><span id="phase" aria-live="polite">Ready to play</span><span id="range">0.00 / 15.00 s</span></div>
-      </div>
-      <div class="plots"><svg id="chart" viewBox="0 0 780 154" role="img" aria-label="Speed and reference time difference along the clip"></svg></div>
+      <details>
+        <summary>Timecode clock</summary>
+        <label>Video timecode minus UTC (s)<input id="offset" type="number" step="0.001" value="37"></label>
+        <p class="note">On the Beaver Creek clips the audio timecode runs 37 s ahead of the GPS clock (the TAI-UTC difference). Results use timecode minus this value; the raw timecode is kept in its own CSV column.</p>
+      </details>
+      <h2>2. Clips</h2>
+      <label class="drop" id="drop">
+        <input id="files" type="file" accept="video/mp4,video/quicktime,.mp4,.MP4,.mov" multiple>
+        <span>Choose or drop timecoded clips, named like <code>ADRSEJ_251203_..._POS2.MP4</code>. They are read in this browser and never uploaded.</span>
+      </label>
+      <table id="clipTable" hidden><thead><tr><th>Athlete</th><th>Camera</th><th>File</th><th>Status</th></tr></thead><tbody></tbody></table>
+      <button id="run" disabled>Analyse</button>
+      <p id="status" class="note" role="status"></p>
     </section>
-    <aside class="rail-panel" aria-label="Coaching notes and source">
-      <div class="rail-title"><span class="diamond" aria-hidden="true">◆</span><h2>Run notebook</h2></div>
-      <p class="run-name" id="runTitle">Downhill / Upper pitch</p>
-      <p id="sourceNote" class="source-note">Simulated footage and values for testing the interface.</p>
-      <section class="readout"><h3>Where time changed</h3><p id="reference"></p><div id="sections"></div><p id="summary" class="summary"></p></section>
-      <section class="readout"><h3>Frame evidence</h3><dl><dt>Subject</dt><dd id="track">-</dd><dt>Speed</dt><dd id="speedEvidence">-</dd><dt>Timing</dt><dd id="timeEvidence">-</dd></dl></section>
-      <section class="readout import"><h3>Bring your own clip</h3><p class="import-help">Choose a prepared folder containing frames.json and its frame images.</p><label class="folder">Open frame bundle<input id="bundle" type="file" webkitdirectory multiple aria-label="Open a local original-frame bundle"></label><p id="loadStatus" role="status">Your selected files are read locally. They are not uploaded.</p>
-        <div id="annotate" hidden>
-          <label class="shot">Shot label <input id="shot" type="text" maxlength="40" placeholder="e.g. Upper pitch, camera 1"></label>
-          <p class="source-note">Pause, name the shot, then click the skier to mark this frame.</p>
-          <div class="edit-buttons"><button id="gap">Mark gap</button><button id="save">Save annotations</button></div>
-          <details class="readout"><summary>Record a comparison landmark</summary>
-            <label class="shot">Landmark <input id="landmark" maxlength="60" placeholder="e.g. Gate crossing"></label>
-            <label class="shot">Reference time from available footage (s) <input id="refSeconds" type="number" min="0" max="120" step="0.001"></label>
-            <label class="shot">Timing uncertainty, if known (s) <input id="matchUncertainty" type="number" min="0" max="5" step="0.001"></label>
-            <label class="shot">Evidence <input id="matchEvidence" maxlength="180" placeholder="Second clip, visible crossing or clock"></label>
-            <div class="edit-buttons"><button id="match">Record match at this frame</button></div>
-          </details>
-        </div>
-      </section>
-      <details class="readout limits"><summary>How to read this view</summary><p>Negative delta means time gained against the reference; positive means time lost. The demo uses an invented reference.</p><p>For your own clip, speed needs a visible reading or calibration. Comparison needs matching landmarks and reference times. Without that evidence, the values stay blank.</p><p>The 240-tick simulation is an inspection grid, not 240 fps race footage or a display-speed promise. The same view stays open after playback. Use the frame controls to inspect each tick.</p><p>Local imports work best in a desktop Chromium browser with folder selection. This prototype uses short, silent image bundles. It does not analyze an uploaded video or identify athletes automatically.</p></details>
-    </aside>
+
+    <section class="card" id="results" hidden>
+      <h2>3. Head to head</h2>
+      <div class="controls">
+        <label>Athlete A<select id="athA"></select></label>
+        <label>Athlete B<select id="athB"></select></label>
+        <label>Camera<select id="pos"></select></label>
+        <button id="play">Play</button>
+      </div>
+      <div class="pair">
+        <figure><div class="stage"><video id="vidA" muted playsinline></video><canvas id="ovA"></canvas></div><figcaption id="capA"></figcaption></figure>
+        <figure><div class="stage"><video id="vidB" muted playsinline></video><canvas id="ovB"></canvas></div><figcaption id="capB"></figcaption></figure>
+      </div>
+      <svg id="chart" viewBox="0 0 900 260" role="img" aria-label="Speed of both athletes and the running time gap along the course"></svg>
+      <h3>Coaching summary</h3>
+      <ul id="summary"></ul>
+      <h3>Results files</h3>
+      <p id="downloads"></p>
+      <details><summary>How this is estimated</summary>
+        <p class="note">Each clip's audio timecode gives exact times. The moment a camera pans fastest is when the skier passes closest to it; every athlete passes that same point, so it is a shared course point. Run start and finish come from the highest and lowest cameras. Shared points are placed along the course from speed at each passage and the course length, then each athlete's distance and speed are a smooth monotone curve through their passages. Values far from a passage are interpolated and carry lower confidence.</p>
+      </details>
+    </section>
   </main>
-  <footer class="foot"><span id="footProvenance">Coaching prototype / simulated examples</span><span>← → step frames <b>·</b> Space play / pause</span></footer>
 </body>
 </html>
