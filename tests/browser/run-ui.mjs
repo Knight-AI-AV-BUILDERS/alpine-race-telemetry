@@ -26,7 +26,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', (e) => report.errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') report.errors.push(m.text()); });
-  await page.goto(`http://127.0.0.1:${srv.address().port}/`);
+  await page.goto(process.env.ALPINE_BASE_URL || `http://127.0.0.1:${srv.address().port}/`);
   await page.setInputFiles('#files', names.map((n) => path.join(data, n)));
   report.listed = await page.locator('#clipTable tbody tr').count();
   await page.click('#run');
