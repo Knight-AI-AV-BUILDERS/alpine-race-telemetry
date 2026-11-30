@@ -11,7 +11,8 @@ const athletes = {};
 for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
   const r = JSON.parse(readFileSync(path.join(dir, f), 'utf8'));
   if (!r.parsed) continue;
-  const series = r.series.map(([t, ...rest]) => ({ t, M: Number.isFinite(rest[0]) ? rest.slice(0, 6) : null, inliers: rest[6] }));
+  const sub = Number(process.env.ALPINE_SUB || 1);
+  const series = r.series.filter((_, i) => i % sub === 0).map(([t, ...rest]) => ({ t, M: Number.isFinite(rest[0]) ? rest.slice(0, 6) : null, inliers: rest[6] }));
   (athletes[r.parsed.athlete] ||= []).push({ pos: r.parsed.pos, clock: { slope: r.slope, intercept: r.intercept },
     survey: { width: 480, series } });
 }

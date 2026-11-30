@@ -17,7 +17,7 @@ function down(img) {
   return { data: o, w, h };
 }
 
-export function pyramid(img, levels = 3) {
+export function pyramid(img, levels = 4) {
   const p = [img];
   for (let i = 1; i < levels; i++) p.push(down(p[i - 1]));
   return p;
@@ -31,7 +31,7 @@ function at(img, x, y) {
 }
 
 // Strongest corners on a grid (one per cell) by the minimum eigenvalue of the structure tensor.
-export function corners(img, { cell = 16, max = 400, mask = null } = {}) {
+export function corners(img, { cell = 24, max = 150, mask = null } = {}) {
   const { w, h, data: d } = img, pts = [];
   for (let cy = 8; cy + cell < h - 8; cy += cell) for (let cx = 8; cx + cell < w - 8; cx += cell) {
     let best = 0, bx = 0, by = 0;
@@ -53,7 +53,7 @@ export function corners(img, { cell = 16, max = 400, mask = null } = {}) {
 }
 
 // Pyramidal Lucas-Kanade: where does each point of pyrA move to in pyrB?
-export function trackLK(pyrA, pyrB, pts, { half = 7, iters = 12 } = {}) {
+export function trackLK(pyrA, pyrB, pts, { half = 5, iters = 8 } = {}) {
   const L = pyrA.length, out = [];
   for (const p of pts) {
     let gx = 0, gy = 0, ok = true;
