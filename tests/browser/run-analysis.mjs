@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { analyse, CAL } from '../../site/lib/analysis.js';
 import { resultsCsv } from '../../site/lib/results.js';
+import { loadVision } from './vision-loader.mjs';
 
 const [dir, out, L, sa, fa] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -17,7 +18,8 @@ for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
     survey: { width: 480, series } });
 }
 const cal = { ...CAL, ...(process.env.ALPINE_CAL ? JSON.parse(process.env.ALPINE_CAL) : {}) };
-const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) }, { cal });
+const speedAt = process.env.ALPINE_VISION ? loadVision(process.env.ALPINE_VISION, Number(process.env.ALPINE_BODY || 1.284)) : null;
+const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) }, { cal, speedAt });
 console.log('points', res.points.map((x) => Math.round(x)).join(' '));
 writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));
 for (const [code, a] of Object.entries(res.athletes)) {

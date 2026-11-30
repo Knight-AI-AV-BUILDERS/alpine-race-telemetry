@@ -13,6 +13,7 @@ export const CAL = {
   slopeResistance: 0.78,       // resistance as a fraction of the average slope in the gravity/drag prior;
                                // shapes how fast speed builds (fitted on Beaver Creek training runs)
   tauTolerance: 0.03,
+  visionWeight: 0,             // blend of detector speed and the physics prior at a passage (log space)
 };
 
 const G = 9.81;
@@ -143,7 +144,9 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     const ci = clipInfo[`${c}:${pos}`];
     if (!ci || !ci.passage) return;
     const vision = speedAt ? speedAt(c, pos, ci.passage) : NaN;
-    const sp = Number.isFinite(vision) ? vision : models[i].speed(t[i][pi + 1] - start[c]);
+    const prior = models[i].speed(t[i][pi + 1] - start[c]);
+    const w = cal.visionWeight;
+    const sp = Number.isFinite(vision) && vision > 0 ? Math.exp(w * Math.log(vision) + (1 - w) * Math.log(prior)) : prior;
     vn[i][pi + 1] = sp / meanSpeed[i];
   }));
   for (let k = 1; k < K - 1; k++) {
