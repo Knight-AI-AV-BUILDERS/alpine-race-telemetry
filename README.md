@@ -37,13 +37,13 @@ The timecode setting under **Timecode clock** is explained below.
 
 Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each CSV row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input.
 
-| Athletes | Role | Speed MAE | Distance MAE | Run time error |
-|---|---|---|---|---|
-| ADRSEJ, ERIARV, RYACOC | calibration | 6.3 km/h | 16 m | 0.07 s |
-| KYLNEG, RIVRAD, SAMMOR | first holdout | 9.6 km/h | 22 m | 0.19 s |
-| ALEKIL, BRYBEN, FREMOL | final holdout, untouched | pending | pending | pending |
+| Athletes | Role | Speed MAE | Distance MAE | Run time error | Time error at equal distance |
+|---|---|---|---|---|---|
+| ADRSEJ, ERIARV, RYACOC | calibration | 7.5 km/h | 16 m | 0.07 s | 0.59 s |
+| KYLNEG, RIVRAD, SAMMOR | first holdout | 8.7 km/h | 19 m | 0.19 s | 0.76 s |
+| ALEKIL, BRYBEN, FREMOL | final holdout, untouched | 6.6 km/h | 14 m | 0.20 s | 0.57 s |
 
-All six athletes were analysed together, as the tool would be used. The first holdout exposed two failure modes, an operator who pans before the push-off and a camera with two pan peaks, which were fixed with structural rules (no constants refit). Because those fixes were found on it, the first holdout is no longer fully independent; the final holdout is kept untouched for that reason.
+All nine GPS athletes were analysed together, as the tool would be used, and every result row covers the full run. The first holdout exposed two failure modes, an operator who pans before the push-off and a camera with two pan peaks, which were fixed with structural rules (no constants refit); because those fixes were found on it, it is not fully independent. The method was then frozen (git tag `method-freeze-20261201`) before the final holdout was downloaded, and that holdout was scored once.
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
 
