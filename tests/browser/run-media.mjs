@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { chromium } = require('C:/Users/Copper Mile/cuepage/node_modules/playwright-core');
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const data = 'Z:/alpine-data/organizer-20261201';
+const data = process.env.ALPINE_DATA || 'data/organizer';
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.MP4': 'video/mp4', '.mp4': 'video/mp4' };
 const srv = http.createServer((q, s) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
@@ -20,7 +20,7 @@ const srv = http.createServer((q, s) => {
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const port = srv.address().port;
 const name = process.argv[2];
-const browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined, channel: process.env.CHROME_PATH ? undefined : 'chrome' });
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.error('pageerror', e.message));
