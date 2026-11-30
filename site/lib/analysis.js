@@ -5,10 +5,12 @@ import { placePoints, athleteCurve } from './engine.js';
 
 export const CAL = {
   clockOffsetS: 37.0,          // video timecode minus GPS clock (TAI-UTC) on the organizer data
-  startBeforePos1Pass: 2.8,    // run start = first camera passage - this
+  startAfterPanOnset: 0.92,    // run start = first camera starts panning (push-off) + this
+  panOnsetThreshold: 60,       // px/s above the still-camera baseline
+  startBeforePos1Pass: 3.15,   // fallback when the first camera is not still before the start
   finishAfterLastClipEnd: -0.55, // finish = end of the lowest camera's clip + this
   startSpeed: 12.3,            // m/s at the timing start (GPS zero is a rolling start)
-  slopeResistance: 0.74,       // resistance as a fraction of the average slope in the gravity/drag prior;
+  slopeResistance: 0.78,       // resistance as a fraction of the average slope in the gravity/drag prior;
                                // shapes how fast speed builds (fitted on Beaver Creek training runs)
   tauTolerance: 0.03,
 };
@@ -59,6 +61,19 @@ export function physicsModel(L, drop, T, v0, alpha = 0.74) {
   return { speed: at(r.vs), distance: at(r.xs) };
 }
 
+// Run start from the highest camera: the operator holds still on the start, then pans as the
+// skier pushes off. Falls back to a fixed lag before that camera's passage.
+function startFromClip(ci, cal) {
+  const { t, pan } = ci.ps;
+  const dt = median(t.slice(1).map((x, i) => x - t[i])) || 0.04;
+  const still = Math.max(3, Math.round(1.0 / dt));
+  const base = median(pan.slice(0, still));
+  if (Number.isFinite(base) && base < cal.panOnsetThreshold) {
+    for (let i = still; i < pan.length; i++) if (pan[i] > base + cal.panOnsetThreshold) return ci.utc(t[i]) + cal.startAfterPanOnset;
+  }
+  return ci.cands[0].u - cal.startBeforePos1Pass;
+}
+
 /**
  * athletes: { CODE: [{ pos, clock:{slope, intercept}, survey }] }
  * course: { length, startAltitude, finishAltitude }
@@ -78,7 +93,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   const first = positions[0], last = positions[positions.length - 1], start = {}, finish = {};
   for (const c of codes) {
     const a = clipInfo[`${c}:${first}`], b = clipInfo[`${c}:${last}`];
-    start[c] = a ? a.cands[0].u - cal.startBeforePos1Pass : NaN;
+    start[c] = a ? startFromClip(a, cal) : NaN;
     finish[c] = b ? b.u1 + cal.finishAfterLastClipEnd : NaN;
   }
   // choose, per camera, the candidate peak whose run fraction agrees across athletes

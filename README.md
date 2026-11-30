@@ -29,7 +29,7 @@ The timecode setting under **Timecode clock** is explained below.
 1. **Timecode.** Each clip's left audio channel carries SMPTE linear timecode at 25 frames per second. The tool decodes it in the browser (a biphase-mark decoder written for this project) and fits media time to timecode with sub-millisecond residuals.
 2. **Camera motion.** For every second frame, the tool tracks corner features between frames (pyramidal Lucas-Kanade) and fits a similarity transform with RANSAC: pan, tilt, roll and zoom.
 3. **Camera passages.** A handheld camera pans fastest when the skier passes closest to it. Every athlete passes that same spot, so each camera gives one shared course point per athlete with an exact time. Candidate pan peaks are kept only when their fraction of the run agrees across athletes, which rejects whip-pans to find the skier.
-4. **Start and finish.** The run start is a fixed lag before the highest camera's passage; the finish is a fixed lag after the lowest camera's clip ends. Both lags were measured on the training athletes.
+4. **Start and finish.** The highest camera holds still on the start until the skier pushes off; the run start is a fixed lag after its first pan. The finish is a fixed lag after the lowest camera's clip ends. Both lags were measured on the training athletes.
 5. **Placing the shared points.** Each point's distance down the course is shared by every athlete. A gravity and drag model built from the course length and vertical drop supplies speeds at the passages, normalised by each athlete's own average speed. The points are then solved by least squares so that each athlete's segment lengths agree, with the course length fixed as the last point.
 6. **Curves.** Each athlete's distance over time is a monotone cubic curve through their own passage times at the shared points. Speed is its derivative. Gaps between athletes are compared at equal distance, never at equal time.
 
@@ -39,7 +39,7 @@ Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025
 
 | Athletes | Role | Speed MAE | Distance MAE | Run time error |
 |---|---|---|---|---|
-| ADRSEJ, ERIARV, RYACOC | calibration | 7.1 km/h | 14 m | 0.38 s |
+| ADRSEJ, ERIARV, RYACOC | calibration | 7.0 km/h | 13 m | 0.07 s |
 | KYLNEG, RIVRAD, SAMMOR | held out, never used for tuning | pending | pending | pending |
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
