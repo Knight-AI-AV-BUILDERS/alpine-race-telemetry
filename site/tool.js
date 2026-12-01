@@ -7,39 +7,14 @@ import { trackClip } from './lib/track.js';
 import { prepareTrail, drawTrail, contentRect, videoClock } from './lib/trail.js';
 
 const $ = (id) => document.getElementById(id);
-const clips = [];   // { file, athlete, pos, cell, clock, survey }
+const clips = [];   // { file, athlete, pos, cell, clock, survey, track, trail }
 const gps = {};     // code -> parsed GPS (optional)
 let result = null, rows = [], A = null, B = null, playing = false, activeA = null, activeB = null;
-let here = { d: 0, uA: NaN };   // current course point when athlete A has no footage there
+let here = { d: 0, uA: NaN };   // current course point when racer A has no footage there
 const clockA = videoClock($('vidA')), clockB = videoClock($('vidB'));
-
-// ---------- following the athletes (Claude finds them, the tracker follows every frame) ----------
-const trackQueue = [];
-let trackLanes = 0, aiState = null;
-function wantTracks(codes, first = []) {
-  const fresh = (c) => c && c.survey && !c.track && !c.trackJob;
-  for (const c of first.filter(fresh).reverse()) { c.trackJob = true; trackQueue.unshift(c); }
-  for (const code of codes) for (const c of clipsOf(code).filter(fresh)) { c.trackJob = true; trackQueue.push(c); }
-  pumpTracks();
-}
-function pumpTracks() {
-  while (trackLanes < 2 && trackQueue.length) {
-    const c = trackQueue.shift();
-    trackLanes++;
-    showTracking();
-    trackClip(c.file, c.survey, { hint: 'a downhill ski racer' })
-      .then((t) => { c.track = t; c.trail = prepareTrail(t); if (t.ai) aiState = t.ai.used ? 'on' : t.ai.reason; })
-      .catch(() => { c.track = null; })
-      .finally(() => { trackLanes--; showTracking(); pumpTracks(); if (!playing) update(); });
-  }
-}
-function showTracking() {
-  const busy = trackLanes > 0 || trackQueue.length > 0, plain = aiState && aiState !== 'on';
-  $('aiFooter').hidden = !busy;
-  $('trackStatus').textContent = busy
-    ? (plain ? `Following the racers with the built-in tracker. ${aiState}.` : 'Following the racers frame by frame.')
-    : (plain ? `Racers followed with the built-in tracker. ${aiState}.` : '');
-}
+const unknown = { length: false, height: false };
+const TYPICAL_SPEED = 25;      // m/s (90 km/h), a typical Downhill average, when the length is unknown
+const TYPICAL_GRADIENT = 0.26; // when the heights are unknown (Beaver Creek: 613 m over 2,349 m)
 
 // ---------- slider + box controls ----------
 const sliders = {};
@@ -47,7 +22,7 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
   const key = el.dataset.key, unit = el.dataset.unit;
   const box = document.createElement('div'); box.className = 'box';
   const num = document.createElement('input');
-  Object.assign(num, { type: 'number', id: key, min: el.dataset.min, max: el.dataset.max, step: el.dataset.step, value: el.dataset.value });
+  Object.assign(num, { type: 'number', id: key, min: el.dataset.min, max: el.dataset.max, step: el.dataset.step, value: el.dataset.value, inputMode: 'decimal' });
   const u = document.createElement('span'); u.textContent = unit;
   box.append(num, u);
   const range = document.createElement('input');
@@ -55,7 +30,7 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
   range.setAttribute('aria-label', el.querySelector('label').textContent);
   el.append(box, range);
   const paint = () => { const p = ((range.value - range.min) / (range.max - range.min)) * 100; range.style.setProperty('--pct', `${p}%`); };
-  const s = { num, range, listeners: [], get: () => Number(num.value),
+  const s = { el, num, range, listeners: [], get: () => Number(num.value),
     set(v, quiet = false) { num.value = v; range.value = v; paint(); if (!quiet) s.listeners.forEach((f) => f(Number(v))); },
     setMax(m) { num.max = m; range.max = m; paint(); } };
   range.addEventListener('input', () => s.set(range.value));
@@ -65,23 +40,54 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
 }
 const showDerived = () => {
   const L = sliders.length.get(), drop = sliders.startAlt.get() - sliders.finishAlt.get();
-  $('derived').textContent = drop > 0 && L > 0 ? `Vertical drop ${drop.toLocaleString('en-US')} m, average gradient ${((100 * drop) / L).toFixed(0)}%` : 'The start must be higher than the finish.';
+  $('derived').textContent = unknown.height ? '' : drop > 0 && L > 0
+    ? `${drop.toLocaleString('en-US')} m drop${unknown.length ? '' : `, ${((100 * drop) / L).toFixed(0)}% average gradient`}`
+    : 'The start must be higher than the finish.';
 };
 ['length', 'startAlt', 'finishAlt'].forEach((k) => sliders[k].listeners.push(showDerived));
 showDerived();
 
-// ---------- clips ----------
+// ---------- one question at a time ----------
+function go(n) {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.dataset.screen !== String(n);
+  for (const li of document.querySelectorAll('.steps li')) {
+    const k = Number(li.dataset.step);
+    if (k === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    li.classList.toggle('done', k < n);
+  }
+  const h = document.querySelector(`.screen[data-screen="${n}"] h1`);
+  if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+}
+for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => go(Number(b.dataset.go)));
+for (const b of document.querySelectorAll('[data-unknown]')) {
+  const which = b.dataset.unknown, label = b.textContent;
+  b.addEventListener('click', () => {
+    unknown[which] = !unknown[which];
+    const keys = which === 'length' ? ['length'] : ['startAlt', 'finishAlt'];
+    keys.forEach((k) => sliders[k].el.classList.toggle('is-unknown', unknown[which]));
+    $(which === 'length' ? 'lengthNote' : 'heightNote').hidden = !unknown[which];
+    b.textContent = unknown[which] ? 'I know it after all' : label;
+    showDerived();
+  });
+}
+$('backToSetup').addEventListener('click', () => { pause(); $('results').hidden = true; $('onboard').hidden = false; go(3); scrollTo({ top: 0 }); });
+
+// ---------- videos ----------
 function addFiles(list) {
+  let skipped = 0;
   for (const file of list) {
     const p = parseClipName(file.name);
-    if (!p || clips.some((c) => c.file.name === file.name)) continue;
+    if (!p) { skipped++; continue; }
+    if (clips.some((c) => c.file.name === file.name)) continue;
     clips.push({ file, ...p });
   }
   clips.sort((a, b) => a.athlete.localeCompare(b.athlete) || a.pos - b.pos);
   drawMatrix();
   const n = new Set(clips.map((c) => c.athlete)).size;
   $('run').disabled = n < 1;
-  $('status').textContent = clips.length ? `${clips.length} clips from ${n} athlete${n === 1 ? '' : 's'}.` : 'No clips named ATHLETE_..._POSn.mp4 were found.';
+  $('status').textContent = clips.length
+    ? `${clips.length} video${clips.length === 1 ? '' : 's'} from ${n} racer${n === 1 ? '' : 's'}.${skipped ? ` ${skipped} file${skipped === 1 ? '' : 's'} skipped: the name must end in _POS and the camera number.` : ''}`
+    : 'Kineticus reads the racer and the camera from the file name, so it needs names like ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4.';
 }
 
 function drawMatrix() {
@@ -89,7 +95,7 @@ function drawMatrix() {
   m.hidden = clips.length === 0;
   m.style.setProperty('--cams', cams.length);
   const head = document.createElement('div'); head.className = 'row';
-  head.append(Object.assign(document.createElement('span'), { className: 'head' }), ...cams.map((p) => Object.assign(document.createElement('span'), { className: 'head', textContent: `POS${p}` })));
+  head.append(Object.assign(document.createElement('span'), { className: 'head', textContent: 'Camera' }), ...cams.map((p) => Object.assign(document.createElement('span'), { className: 'head', textContent: String(p) })));
   const body = athletes.map((code) => {
     const r = document.createElement('div'); r.className = 'row';
     r.append(Object.assign(document.createElement('span'), { className: 'name', textContent: code }));
@@ -97,8 +103,8 @@ function drawMatrix() {
       const c = clips.find((x) => x.athlete === code && x.pos === p), cell = document.createElement('span');
       cell.className = 'cell';
       cell.append(Object.assign(document.createElement('i'), { className: 'fill' }), document.createElement('span'));
-      cell.lastChild.textContent = c ? (c.survey ? '✓' : '·') : '';
-      if (c) { c.cell = cell; cell.title = c.file.name; if (c.survey) cell.classList.add('done'); } else cell.title = 'No clip';
+      cell.lastChild.textContent = c ? (c.survey ? '✓' : '') : '';
+      if (c) { c.cell = cell; cell.title = c.file.name; if (c.survey) cell.classList.add('done'); } else cell.title = 'No video';
       r.append(cell);
     }
     return r;
@@ -109,8 +115,7 @@ const cellState = (c, text, frac = null, cls = null) => {
   if (!c.cell) return;
   c.cell.lastChild.textContent = text;
   c.cell.firstChild.style.width = frac === null ? '0' : `${Math.round(frac * 100)}%`;
-  c.cell.classList.toggle('done', cls === 'done');
-  c.cell.classList.toggle('error', cls === 'error');
+  for (const k of ['done', 'error', 'shaky']) c.cell.classList.toggle(k, cls === k);
 };
 
 $('files').addEventListener('change', (e) => addFiles(e.target.files));
@@ -124,6 +129,10 @@ $('gpsFiles').addEventListener('change', async (e) => {
   $('status').textContent = `GPS for ${Object.keys(gps).join(', ')} will be used to check the clock and the accuracy.`;
 });
 
+// shaky footage: the camera-motion fit keeps few agreeing points
+const median = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
+const isShaky = (survey) => median(survey.series.map((s) => s.inliers)) < 25;
+
 // ---------- analysis ----------
 $('run').addEventListener('click', async () => {
   $('run').disabled = true;
@@ -132,27 +141,53 @@ $('run').addEventListener('click', async () => {
   let done = 0;
   const tickMeter = () => { $('meterFill').style.width = `${Math.round((100 * done) / total)}%`; };
   try {
+    $('status').textContent = 'Reading the timecode in each video.';
     for (const c of clips) {
-      if (!c.clock) { cellState(c, 'TC'); c.clock = await readTimecode(c.file); }
+      if (!c.clock && !c.noClock) {
+        try { c.clock = await readTimecode(c.file); }
+        catch { c.noClock = true; cellState(c, '!', null, 'error'); if (c.cell) c.cell.title = `${c.file.name}: no timecode found on the audio track`; }
+      }
       done++; tickMeter();
     }
-    const queue = clips.filter((c) => !c.survey);
+    const usable = clips.filter((c) => c.clock);
+    if (!usable.length) {
+      $('status').textContent = 'None of these videos has a timecode track, so the cameras cannot be lined up in time. Kineticus needs the timecode that race cameras record on the audio track.';
+      return;
+    }
+    const queue = usable.filter((c) => !c.survey);
     done += clips.length - queue.length; tickMeter();
     const lanes = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
+    let surveyed = usable.length - queue.length;
     await Promise.all(Array.from({ length: lanes }, async () => {
       while (queue.length) {
         const c = queue.shift();
         try {
-          c.survey = await surveyClip(c.file, { onProgress: (t) => cellState(c, `${Math.round(t)} s`, Math.min(1, t / 30)) });
-          cellState(c, '✓', null, 'done');
+          c.survey = await surveyClip(c.file, { onProgress: (t) => cellState(c, `${Math.round(t)}s`, Math.min(1, t / 30)) });
+          c.shaky = isShaky(c.survey);
+          cellState(c, c.shaky ? '~' : '✓', null, c.shaky ? 'shaky' : 'done');
+          if (c.shaky && c.cell) c.cell.title = `${c.file.name}: shaky footage, estimates here are less certain`;
         } catch (err) { cellState(c, '!', null, 'error'); if (c.cell) c.cell.title = `${c.file.name}: ${err.message}`; }
-        done++; tickMeter();
-        $('status').textContent = `Camera motion: ${done - clips.length} of ${clips.length} clips.`;
+        done++; surveyed++; tickMeter();
+        $('status').textContent = `Measuring camera motion: ${surveyed} of ${usable.length} videos.`;
       }
     }));
     const athletes = {};
     for (const c of clips.filter((x) => x.survey)) (athletes[c.athlete] ||= []).push({ pos: c.pos, clock: c.clock, survey: c.survey });
-    const course = { length: sliders.length.get(), startAltitude: sliders.startAlt.get(), finishAltitude: sliders.finishAlt.get() };
+    if (!Object.keys(athletes).length) { $('status').textContent = 'Kineticus could not read any of these videos. Try MP4 files from the race cameras.'; return; }
+
+    // missing course facts: estimate them, and say so
+    const notes = [];
+    let L = sliders.length.get();
+    const dropFor = (len) => (unknown.height ? Math.round(TYPICAL_GRADIENT * len) : sliders.startAlt.get() - sliders.finishAlt.get());
+    if (unknown.length) {
+      const probe = analyse(athletes, { length: 2500, startAltitude: dropFor(2500), finishAltitude: 0 }, { cal });
+      const T = median(Object.values(probe.athletes).map((a) => a.finish - a.start));
+      L = Number.isFinite(T) && T > 20 ? Math.round((T * TYPICAL_SPEED) / 10) * 10 : 2500;
+      notes.push(`Course length estimated at ${L.toLocaleString('en-US')} m from a median run time of ${T.toFixed(1)} s at a typical Downhill average of 90 km/h, so every distance is an estimate.`);
+    }
+    if (unknown.height) notes.push(`Vertical drop assumed from a typical Downhill gradient of ${Math.round(TYPICAL_GRADIENT * 100)}%, so speeds between cameras are less certain.`);
+    if (clips.some((c) => c.shaky)) notes.push(`Shaky footage from ${[...new Set(clips.filter((c) => c.shaky).map((c) => `camera ${c.pos}`))].join(', ')}: estimates there are less certain.`);
+    const course = { length: L, startAltitude: dropFor(L), finishAltitude: 0 };
     result = analyse(athletes, course, { cal });
     const withGps = Object.fromEntries(Object.entries(gps).filter(([c]) => result.athletes[c]));
     let clockNote = '';
@@ -165,12 +200,15 @@ $('run').addEventListener('click', async () => {
         clockNote = `Timecode clock offset measured from ${det.samples} start and finish times: ${cal.clockOffsetS.toFixed(3)} s, applied.`;
       }
     }
-    result.course = course; result.cal = cal;
+    result.course = course; result.cal = cal; result.notes = notes;
     showGpsCheck(withGps, clockNote);
+    $('status').textContent = 'Done.';
+    $('onboard').hidden = true;
     showResults();
-    $('status').textContent = 'Done. Drag the course slider or press Play.';
+    scrollTo({ top: 0 });
+    $('results').querySelector('h1').focus({ preventScroll: true });
   } catch (err) {
-    $('status').textContent = `Could not analyse the clips: ${err.message}`;
+    $('status').textContent = `Kineticus could not analyse these videos: ${err.message}`;
   } finally { $('run').disabled = false; }
 });
 
@@ -185,6 +223,34 @@ function showGpsCheck(withGps, note) {
     tr.append(td(c), td(`${s.speedMae.toFixed(1)} km/h`), td(`${s.distanceMae.toFixed(0)} m`), td(`${s.startError >= 0 ? '+' : ''}${s.startError.toFixed(2)} s`));
     return tr;
   }));
+}
+
+// ---------- following the racers (Claude finds them, the tracker follows every frame) ----------
+const trackQueue = [];
+let trackLanes = 0, aiState = null;
+function wantTracks(codes, first = []) {
+  const fresh = (c) => c && c.survey && !c.track && !c.trackJob;
+  for (const c of first.filter(fresh).reverse()) { c.trackJob = true; trackQueue.unshift(c); }
+  for (const code of codes) for (const c of clipsOf(code).filter(fresh)) { c.trackJob = true; trackQueue.push(c); }
+  pumpTracks();
+}
+function pumpTracks() {
+  while (trackLanes < 2 && trackQueue.length) {
+    const c = trackQueue.shift();
+    trackLanes++;
+    showTracking();
+    trackClip(c.file, c.survey, { hint: 'a downhill ski racer', useAi: $('useAi').checked })
+      .then((t) => { c.track = t; c.trail = prepareTrail(t); if (t.ai) aiState = t.ai.used ? 'on' : t.ai.reason; })
+      .catch(() => { c.track = null; })
+      .finally(() => { trackLanes--; showTracking(); pumpTracks(); if (!playing) update(); });
+  }
+}
+function showTracking() {
+  const busy = trackLanes > 0 || trackQueue.length > 0, builtIn = aiState && aiState !== 'on';
+  $('aiFooter').hidden = !busy || !$('useAi').checked;
+  $('trackStatus').textContent = busy
+    ? (builtIn ? `Following the racers with the built-in tracker. ${aiState}.` : 'Finding and following both racers, frame by frame.')
+    : (builtIn ? `Racers followed with the built-in tracker. ${aiState}.` : '');
 }
 
 // ---------- results ----------
@@ -206,6 +272,7 @@ function showResults() {
     const url = URL.createObjectURL(new Blob([resultsCsv(c, result.athletes[c], { clockOffsetS: result.cal.clockOffsetS })], { type: 'text/csv' }));
     return Object.assign(document.createElement('a'), { href: url, download: `${c}_results.csv`, textContent: `${c}_results.csv` });
   }));
+  $('assumptions').textContent = result.notes.join(' ');
   $('results').hidden = false;
   refresh();
 }
@@ -229,7 +296,7 @@ function load(video, c) {
 function refresh() {
   const codes = Object.keys(result.athletes);
   chips($('athA'), codes, A, (c) => { A = c; if (B === A) B = codes.find((x) => x !== A) || A; refresh(); });
-  chips($('athB'), codes, B, (c) => { B = c; refresh(); });
+  chips($('athB'), codes, B, (c) => { B = c; if (A === B) A = codes.find((x) => x !== B) || B; refresh(); });
   rows = compare(result.athletes[A], result.athletes[B], result.course.length);
   const edges = [0, ...result.points.slice(1, -1), result.course.length];
   $('summary').replaceChildren(...coachingSummary(A, B, rows, edges).map((t) => Object.assign(document.createElement('li'), { textContent: t })));
@@ -238,7 +305,7 @@ function refresh() {
   wantTracks([A, B], [activeA, activeB]);
 }
 
-// Move both athletes to course point d (metres).
+// Move both racers to course point d (metres).
 function seekTo(d) {
   const a = result.athletes[A], uA = timeAtDistance(a, Math.max(1, d));
   if (!Number.isFinite(uA)) return;
@@ -254,6 +321,8 @@ function seekTo(d) {
 sliders.at.listeners.push((d) => { pause(); seekTo(d); });
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const svgFont = () => css('--font').replace(/"/g, "'");   // safe inside a double-quoted SVG attribute
+const fmtM = (m) => `${Math.round(m).toLocaleString('en-US')} m`;
 
 function update(dHint = null, uHint = null) {
   if (!result) return;
@@ -275,12 +344,12 @@ function update(dHint = null, uHint = null) {
     }
     gap = (uB - b.start) - (uA - a.start);
   }
-  $('capA').textContent = activeA ? `${A}, camera POS${activeA.pos}` : `${A}: no footage at ${Math.round(d)} m`;
-  $('capB').textContent = activeB ? `${B}, camera POS${activeB.pos}` : `${B}: no footage at ${Math.round(d)} m`;
+  $('capA').textContent = activeA ? `${A}, camera ${activeA.pos}` : `${A}: no video at ${fmtM(d)}`;
+  $('capB').textContent = activeB ? `${B}, camera ${activeB.pos}` : `${B}: no video at ${fmtM(d)}`;
   $('gapLead').textContent = !Number.isFinite(gap) ? '' : Math.abs(gap) < 0.005 ? 'Level' : `${gap > 0 ? A : B} ahead by`;
   $('gapValue').textContent = Number.isFinite(gap) ? `${Math.abs(gap).toFixed(2)} s` : '-';
   $('gapValue').style.color = !Number.isFinite(gap) || Math.abs(gap) < 0.005 ? css('--ink') : gap > 0 ? css('--a') : css('--b');
-  $('gapWhere').textContent = `at ${Math.round(d).toLocaleString('en-US')} m`;
+  $('gapWhere').textContent = `at ${fmtM(d)}${unknown.length ? ' (estimated)' : ''}`;
   overlay($('ovA'), A, a, uA, css('--a'), activeA, $('vidA'), clockA);
   overlay($('ovB'), B, b, uB, css('--b'), activeB, $('vidB'), clockB);
   // where B is at the same race time as A: the gap shown as a distance on the course
@@ -289,50 +358,64 @@ function update(dHint = null, uHint = null) {
 }
 
 function overlay(canvas, code, a, u, col, clip, video, clock) {
-  const s = devicePixelRatio, w = (canvas.width = canvas.clientWidth * s), h = (canvas.height = canvas.clientHeight * s);
+  const w = (canvas.width = canvas.clientWidth * devicePixelRatio), h = (canvas.height = canvas.clientHeight * devicePixelRatio);
+  const s = devicePixelRatio * Math.max(0.62, Math.min(1, canvas.clientWidth / 560));   // smaller on a phone
   const g = canvas.getContext('2d'); g.clearRect(0, 0, w, h);
   if (!Number.isFinite(u)) return;
-  const v = a.speed(u) * 3.6, d = a.distance(u), conf = a.confidence(u);
+  const v = a.speed(u) * 3.6, d = a.distance(u), near = a.confidence(u) > 0.6;
   if (!Number.isFinite(v)) return;
-  const num = css('--num');
+  const font = css('--font');
   if (clip && clip.trail && video.readyState >= 2)
-    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${13 * s}px ${num}` } });
-  g.fillStyle = 'rgba(20,34,49,0.8)'; g.fillRect(12 * s, h - 74 * s, 380 * s, 62 * s);
-  g.fillStyle = col; g.fillRect(12 * s, h - 74 * s, 6 * s, 62 * s);
-  g.fillStyle = '#fff'; g.font = `600 ${15 * s}px ${num}`; g.fillText(code, 28 * s, h - 52 * s);
-  g.font = `600 ${26 * s}px ${num}`;
-  g.fillText(`${v.toFixed(0)} km/h   ${(u - a.start).toFixed(2)} s   ${d.toFixed(0)} m`, 28 * s, h - 22 * s);
-  g.font = `${12 * s}px ${num}`; g.fillStyle = conf > 0.6 ? '#bfe7cf' : '#ffd79a';
-  g.fillText(conf > 0.6 ? 'near a camera passage' : 'interpolated', 240 * s, h - 52 * s);
+    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${13 * s}px ${font}` } });
+  // race clock in the corner: time big, distance small
+  const x = 14 * s, y = h - 64 * s, bw = 176 * s, bh = 50 * s;
+  g.fillStyle = 'rgba(8,16,28,0.62)';
+  g.beginPath(); g.roundRect(x, y, bw, bh, 12 * s); g.fill();
+  g.fillStyle = col; g.fillRect(x, y + 12 * s, 3 * s, bh - 24 * s);
+  g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+  g.font = `600 ${24 * s}px ${font}`; g.fillText(`${(u - a.start).toFixed(2)} s`, x + 14 * s, y + 31 * s);
+  g.font = `400 ${11.5 * s}px ${font}`; g.fillStyle = 'rgba(255,255,255,0.75)';
+  g.fillText(`${fmtM(d)}${near ? '' : ', between cameras'}`, x + 14 * s, y + 44 * s);
 }
 
 function drawStrip(d, dB) {
-  const W = Math.max(200, $('strip').clientWidth || 1000), L = result.course.length, x = (m) => (W * m) / L;
-  $('strip').setAttribute('viewBox', `0 0 ${W} 64`);
-  const flags = result.points.slice(1, -1).map((p, i) => `<line x1="${x(p)}" x2="${x(p)}" y1="12" y2="40" stroke="#5b6b7a" stroke-width="1.5"/><path d="M${x(p)} 12 l12 4 l-12 4z" fill="#5b6b7a"/>${W >= 520 ? `<text x="${x(p) + 3}" y="58" font-size="12" font-family="${css('--num')}" fill="#5b6b7a">POS${result.pointPos[i]}</text>` : ''}`).join('');
-  const marker = (m, col) => (Number.isFinite(m) ? `<circle cx="${x(Math.max(0, Math.min(L, m)))}" cy="30" r="7" fill="${col}" stroke="#fff" stroke-width="2"/>` : '');
-  $('strip').innerHTML = `<rect x="0" y="27" width="${W}" height="6" rx="3" fill="#e6ecf2"/><rect x="0" y="27" width="${x(d)}" height="6" rx="3" fill="#142231"/>${flags}${marker(dB, css('--b'))}${marker(d, css('--a'))}`;
+  const W = Math.max(200, $('strip').clientWidth || 1000), L = result.course.length, pad = 10, x = (m) => pad + ((W - 2 * pad) * m) / L;
+  const ink = css('--ink'), muted = css('--muted'), line = css('--line');
+  $('strip').setAttribute('viewBox', `0 0 ${W} 72`);
+  let lastLabel = -Infinity;
+  const gates = result.points.slice(1, -1).map((p, i) => {
+    const show = W >= 520 && x(p) - lastLabel > 16;
+    if (show) lastLabel = x(p);
+    return `<line x1="${x(p)}" x2="${x(p)}" y1="26" y2="42" stroke="${muted}" stroke-width="1.5"/>${show ? `<text x="${x(p)}" y="62" font-size="11" text-anchor="middle" font-family="${svgFont()}" fill="${muted}">${result.pointPos[i]}</text>` : ''}`;
+  }).join('');
+  const marker = (m, col, r) => (Number.isFinite(m) ? `<circle cx="${x(Math.max(0, Math.min(L, m)))}" cy="34" r="${r}" fill="${col}" stroke="${css('--bg')}" stroke-width="2.5"/>` : '');
+  $('strip').innerHTML = `<line x1="${x(0)}" x2="${x(L)}" y1="34" y2="34" stroke="${line}" stroke-width="2" stroke-linecap="round"/>
+    <line x1="${x(0)}" x2="${x(Math.max(0, Math.min(L, d)))}" y1="34" y2="34" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="${x(0)}" y="16" font-size="11" font-family="${svgFont()}" fill="${muted}">Start</text>
+    <text x="${x(L)}" y="16" font-size="11" text-anchor="end" font-family="${svgFont()}" fill="${muted}">Finish</text>
+    ${gates}${marker(dB, css('--b'), 7)}${marker(d, css('--a'), 8)}`;
 }
 
 function drawChart(cursor = null) {
   const svg = $('chart'), W = 900, H = 220, L = result.course.length, pad = 44;
+  const ink = css('--ink'), muted = css('--muted'), line = css('--line'), track = css('--track'), A_ = css('--a'), B_ = css('--b'), font = svgFont();
   const x = (d) => pad + ((W - 2 * pad) * d) / L;
   const vmax = Math.max(60, ...rows.map((r) => Math.max(r.va, r.vb))) * 1.05;
   const gmax = Math.max(0.2, ...rows.map((r) => Math.abs(r.gap))) * 1.1;
   const ys = (v) => 12 + 110 * (1 - v / vmax), yg = (g) => 175 - (35 * g) / gmax;
   const path = (key, y) => rows.map((r, i) => `${i ? 'L' : 'M'}${x(r.d).toFixed(1)},${y(r[key]).toFixed(1)}`).join('');
-  const unseen = rows.filter((r) => !r.seen).map((r) => `<rect x="${x(r.d - 5)}" y="8" width="${(x(10) - pad).toFixed(2)}" height="${H - 30}" fill="#eef2f6"/>`).join('');
+  const unseen = rows.filter((r) => !r.seen).map((r) => `<rect x="${x(r.d - 5)}" y="8" width="${(x(10) - pad).toFixed(2)}" height="${H - 30}" fill="${track}"/>`).join('');
   const gapFill = rows.length ? `M${x(rows[0].d)},${yg(0)} ${path('gap', yg).replace(/^M/, 'L')} L${x(rows[rows.length - 1].d)},${yg(0)} Z` : '';
   svg.innerHTML = `${unseen}
-    ${[50, 100].filter((v) => v < vmax).map((v) => `<line x1="${pad}" x2="${W - pad}" y1="${ys(v)}" y2="${ys(v)}" stroke="#e1e7ee"/><text x="${pad - 6}" y="${ys(v) + 4}" font-size="11" fill="#5b6b7a" text-anchor="end">${v}</text>`).join('')}
-    <text x="${pad - 6}" y="${ys(0) + 4}" font-size="11" fill="#5b6b7a" text-anchor="end">km/h</text>
-    <path d="${path('va', ys)}" fill="none" stroke="${css('--a')}" stroke-width="2.2"/><path d="${path('vb', ys)}" fill="none" stroke="${css('--b')}" stroke-width="2.2"/>
-    <line x1="${pad}" x2="${W - pad}" y1="${yg(0)}" y2="${yg(0)}" stroke="#c9d3dd"/>
-    <path d="${gapFill}" fill="#142231" opacity="0.12"/><path d="${path('gap', yg)}" fill="none" stroke="#142231" stroke-width="1.8"/>
-    <text x="${pad - 6}" y="${yg(gmax / 1.1) + 4}" font-size="11" fill="${css('--a')}" text-anchor="end">+${(gmax / 1.1).toFixed(1)} s</text>
-    <text x="${pad - 6}" y="${yg(-gmax / 1.1) + 4}" font-size="11" fill="${css('--b')}" text-anchor="end">-${(gmax / 1.1).toFixed(1)} s</text>
-    <text x="${pad}" y="${H - 4}" font-size="11" fill="#5b6b7a">0 m</text><text x="${W - pad}" y="${H - 4}" font-size="11" fill="#5b6b7a" text-anchor="end">${Math.round(L).toLocaleString('en-US')} m</text>
-    ${cursor !== null ? `<line x1="${x(cursor)}" x2="${x(cursor)}" y1="8" y2="${H - 20}" stroke="#142231" stroke-dasharray="3 3"/>` : ''}`;
+    ${[50, 100].filter((v) => v < vmax).map((v) => `<line x1="${pad}" x2="${W - pad}" y1="${ys(v)}" y2="${ys(v)}" stroke="${line}"/><text x="${pad - 6}" y="${ys(v) + 4}" font-size="11" font-family="${font}" fill="${muted}" text-anchor="end">${v}</text>`).join('')}
+    <text x="${pad - 6}" y="${ys(0) + 4}" font-size="11" font-family="${font}" fill="${muted}" text-anchor="end">km/h</text>
+    <path d="${path('va', ys)}" fill="none" stroke="${A_}" stroke-width="2.2"/><path d="${path('vb', ys)}" fill="none" stroke="${B_}" stroke-width="2.2"/>
+    <line x1="${pad}" x2="${W - pad}" y1="${yg(0)}" y2="${yg(0)}" stroke="${line}"/>
+    <path d="${gapFill}" fill="${ink}" opacity="0.1"/><path d="${path('gap', yg)}" fill="none" stroke="${ink}" stroke-width="1.8"/>
+    <text x="${pad - 6}" y="${yg(gmax / 1.1) + 4}" font-size="11" font-family="${font}" fill="${A_}" text-anchor="end">+${(gmax / 1.1).toFixed(1)} s</text>
+    <text x="${pad - 6}" y="${yg(-gmax / 1.1) + 4}" font-size="11" font-family="${font}" fill="${B_}" text-anchor="end">-${(gmax / 1.1).toFixed(1)} s</text>
+    <text x="${pad}" y="${H - 4}" font-size="11" font-family="${font}" fill="${muted}">0 m</text><text x="${W - pad}" y="${H - 4}" font-size="11" font-family="${font}" fill="${muted}" text-anchor="end">${fmtM(L)}</text>
+    ${cursor !== null ? `<line x1="${x(cursor)}" x2="${x(cursor)}" y1="8" y2="${H - 20}" stroke="${ink}" stroke-dasharray="3 3"/>` : ''}`;
 }
 $('chart').addEventListener('click', (e) => {
   if (!result) return;
@@ -340,25 +423,31 @@ $('chart').addEventListener('click', (e) => {
   const d = ((e.clientX - r.left - pad) / (r.width - 2 * pad)) * result.course.length;
   pause(); seekTo(Math.max(0, Math.min(result.course.length, d)));
 });
+addEventListener('themechange', () => { if (result) update(); });
+addEventListener('resize', () => { if (result && !playing) update(); });
 
 // ---------- playback ----------
 let rate = 1;
 function loop() { if (!playing) return; update(); requestAnimationFrame(loop); }
+function setPlayButton(on) {
+  $('play').classList.toggle('playing', on);
+  $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+}
 function play() {
   if (!activeA) {
-    // no footage of A here: start from the next camera that has some
+    // no video of A here: start from the next camera that has some
     const next = clipsOf(A).filter((c) => spanOf(c)[1] > here.uA).sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
     if (!next) return;
     seekTo(result.athletes[A].distance(Math.max(here.uA, spanOf(next)[0] + 0.05)));
     if (!activeA) return;
   }
-  playing = true; $('play').textContent = 'Pause'; $('play').setAttribute('aria-label', 'Pause');
+  playing = true; setPlayButton(true);
   $('vidA').playbackRate = rate; $('vidB').playbackRate = rate;
   $('vidA').play(); if (activeB) $('vidB').play();
   requestAnimationFrame(loop);
 }
 function pause() {
-  playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-label', 'Play');
+  playing = false; setPlayButton(false);
   $('vidA').pause(); $('vidB').pause();
 }
 $('play').addEventListener('click', () => (playing ? pause() : play()));
@@ -380,7 +469,7 @@ for (const b of document.querySelectorAll('.rate button')) {
   });
 }
 addEventListener('keydown', (e) => {
-  if (!result || e.target.matches('input')) return;
+  if (!result || $('results').hidden || e.target.matches('input, button, summary') || !$('howto').hidden) return;
   if (e.key === ' ') { e.preventDefault(); if (playing) pause(); else play(); }
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { pause(); seekTo(sliders.at.get() + (e.key === 'ArrowRight' ? 10 : -10)); }
 });

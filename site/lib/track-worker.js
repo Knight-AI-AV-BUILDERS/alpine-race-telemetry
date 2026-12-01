@@ -1,7 +1,7 @@
 // Module worker: decodes one clip's window and follows the subject in it, off the main thread.
 // Messages: load { demuxed } -> keep the encoded frames; grab { times, width } -> JPEG keyframes
 // for Claude; track { t0, t1, seeds, fallbackT, width } -> per-frame track and camera motion.
-import { grayFromRGBA, pyramid, cameraMotion } from './flow.js';
+import { grayFromRGBA, pyramid, cameraMotion, seededRng } from './flow.js';
 import { makeTracker, motionSeed, invAffine } from './track-core.js';
 
 let demuxed = null;
@@ -100,7 +100,7 @@ async function track({ t0, t1, seeds = [], fallbackT = null, width = 640 }, prog
     if (prev) {
       const b = tracker.box, pad = b ? 0.5 * b.w : 0;
       const mask = b ? (x, y) => x > b.x - pad && x < b.x + b.w + pad && y > b.y - pad && y < b.y + b.h + pad : null;
-      const cam = cameraMotion(prev, cur, { mask });
+      const cam = cameraMotion(prev, cur, { mask, rng: seededRng(n + 1) });
       M = cam ? cam.M : null;
       rec = tracker.step(prev, cur, M);
       // no AI seed at all: whenever the camera is clearly following someone and nothing is

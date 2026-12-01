@@ -123,6 +123,9 @@ export function estimateSimilarity(matches, { iters = 200, thresh = 1.5, rng = M
   return { M: fitSimilarity(bestIn), inliers: bestIn.length };
 }
 
+// Seeded random numbers for RANSAC, so the same videos always give the same answer.
+export function seededRng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
 export function cameraMotion(prevPyr, curPyr, { mask = null, rng } = {}) {
   const pts = corners(prevPyr[0], { mask });
   const m = trackLK(prevPyr, curPyr, pts);
