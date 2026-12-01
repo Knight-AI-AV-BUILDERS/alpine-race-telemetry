@@ -23,7 +23,7 @@ export function pyramid(img, levels = 4) {
   return p;
 }
 
-function at(img, x, y) {
+export function at(img, x, y) {
   const x0 = Math.floor(x), y0 = Math.floor(y);
   if (x0 < 0 || y0 < 0 || x0 >= img.w - 1 || y0 >= img.h - 1) return NaN;
   const fx = x - x0, fy = y - y0, i = y0 * img.w + x0, d = img.data;
@@ -53,7 +53,7 @@ export function corners(img, { cell = 24, max = 150, mask = null } = {}) {
 }
 
 // Pyramidal Lucas-Kanade: where does each point of pyrA move to in pyrB?
-export function trackLK(pyrA, pyrB, pts, { half = 5, iters = 8 } = {}) {
+export function trackLK(pyrA, pyrB, pts, { half = 5, iters = 8, keep = false } = {}) {
   const L = pyrA.length, out = [];
   for (const p of pts) {
     let gx = 0, gy = 0, ok = true;
@@ -89,6 +89,7 @@ export function trackLK(pyrA, pyrB, pts, { half = 5, iters = 8 } = {}) {
       if (l === 0) { gx /= 2; gy /= 2; }
     }
     if (ok) out.push({ x: p.x, y: p.y, x2: p.x + gx, y2: p.y + gy });
+    else if (keep) out.push(null);
   }
   return out;
 }

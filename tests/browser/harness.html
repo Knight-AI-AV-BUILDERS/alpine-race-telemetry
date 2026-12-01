@@ -2,6 +2,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js" integrity="sha384-9oK16t6TCKqCB5OpB/LwRkNa48prlRFQPTYw8tb9uj699JvQ1wjxIq7YO8Z4hn3a" crossorigin="anonymous"></script>
 <script type="module">
 import { readTimecode, surveyClip, parseClipName } from '/site/lib/media.js';
+import { trackClip } from '/site/lib/track.js';
 window.runClip = async (url, name) => {
   const blob = await (await fetch(url)).blob();
   const file = new File([blob], name);
@@ -13,6 +14,16 @@ window.runClip = async (url, name) => {
   return { parsed: parseClipName(name), first: clock.first, last: clock.last, words: clock.words, slope: clock.slope, intercept: clock.intercept,
     ltcMs: Math.round(t1 - t0), surveyMs: Math.round(t2 - t1), frames: sv.frames, fps: sv.fps, n: sv.series.length,
     series: sv.series.map((s) => [s.t, ...(s.M || [NaN, NaN, NaN, NaN, NaN, NaN]), s.inliers]) };
+};
+window.runTrack = async (url, name, useAi) => {
+  const blob = await (await fetch(url)).blob();
+  const file = new File([blob], name);
+  const t0 = performance.now();
+  const sv = await surveyClip(file, {});
+  const t1 = performance.now();
+  const stages = [];
+  const tr = await trackClip(file, sv, { useAi, onStatus: (s) => stages.push([s, Math.round(performance.now() - t1)]) });
+  return { surveyMs: Math.round(t1 - t0), trackMs: Math.round(performance.now() - t1), stages, ...tr };
 };
 window.ready = true;
 </script>
