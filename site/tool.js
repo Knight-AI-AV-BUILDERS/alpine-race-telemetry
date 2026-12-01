@@ -396,8 +396,11 @@ function drawStrip(d, dB) {
     ${gates}${marker(dB, css('--b'), 7)}${marker(d, css('--a'), 8)}`;
 }
 
+let chartW = 900;
 function drawChart(cursor = null) {
-  const svg = $('chart'), W = 900, H = 220, L = result.course.length, pad = 44;
+  // drawn at the screen's width (up to 900), so the labels stay readable on a phone
+  const svg = $('chart'), W = (chartW = Math.round(Math.min(900, Math.max(320, svg.clientWidth || 900)))), H = 220, L = result.course.length, pad = 44;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const ink = css('--ink'), muted = css('--muted'), line = css('--line'), track = css('--track'), A_ = css('--a'), B_ = css('--b'), font = svgFont();
   const x = (d) => pad + ((W - 2 * pad) * d) / L;
   const vmax = Math.max(60, ...rows.map((r) => Math.max(r.va, r.vb))) * 1.05;
@@ -419,7 +422,7 @@ function drawChart(cursor = null) {
 }
 $('chart').addEventListener('click', (e) => {
   if (!result) return;
-  const r = $('chart').getBoundingClientRect(), pad = (44 / 900) * r.width;
+  const r = $('chart').getBoundingClientRect(), pad = (44 / chartW) * r.width;
   const d = ((e.clientX - r.left - pad) / (r.width - 2 * pad)) * result.course.length;
   pause(); seekTo(Math.max(0, Math.min(result.course.length, d)));
 });

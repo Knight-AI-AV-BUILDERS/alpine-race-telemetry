@@ -27,7 +27,7 @@ let returnFocus = null;
 function openHowto() {
   returnFocus = document.activeElement;
   $('howto').hidden = false;
-  $('howtoClose').focus();
+  const t = $('howtoTitle'); t.tabIndex = -1; t.focus();
 }
 function closeHowto() {
   $('howto').hidden = true;
@@ -40,7 +40,7 @@ $('howto').addEventListener('click', (e) => { if (e.target === $('howto')) close
 addEventListener('keydown', (e) => {
   if ($('howto').hidden) return;
   if (e.key === 'Escape') closeHowto();
-  if (e.key === 'Tab') { e.preventDefault(); $('howtoClose').focus(); }   // the card has one control
+  if (e.key === 'Tab') { e.preventDefault(); $('howtoClose').focus(); }   // the card has one control: keep focus inside
 });
 const afterIntro = () => { if (!store.get('kineticus.howto.seen') && !params.has('nohowto')) openHowto(); };
 

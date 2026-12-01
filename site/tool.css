@@ -39,6 +39,7 @@ html { background: var(--bg); }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
+[tabindex="-1"]:focus { outline: none; }
 img { display: block; }
 code { font-size: 0.8em; background: var(--track); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
 .num, .slider .box input, #gapValue, .rate button, td { font-stretch: var(--wide); font-variant-numeric: tabular-nums; }

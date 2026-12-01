@@ -20,6 +20,8 @@ export const CAL = {
 const G = 9.81;
 // passage cluster choice: most athletes, then tightest agreement in run fraction, then stronger pan
 let TIE = 1, ORDER = (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength);
+let TWO = null;
+export function _setTwo(support, spread, gap) { TWO = support ? { support, spread, gap } : null; }
 export function _setRule(tie, order) { TIE = tie; ORDER = order === 'spread' ? (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength) : (p1, p2) => p2.strength - p1.strength; }
 const median = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN; };
 
@@ -48,7 +50,18 @@ function peaks(ps, n = 3, minGapS = 1) {
     if (out.every((j) => Math.abs(ps.t[i] - ps.t[j]) > minGapS)) out.push(i);
     if (out.length === n) break;
   }
-  return out.map((i) => ({ t: ps.t[i], pan: ps.pan[i] }));
+  return out.map((i) => ({ t: REFINE ? refinePeak(ps, i) : ps.t[i], pan: ps.pan[i] }));
+}
+
+// Sub-sample peak time: a parabola through the peak sample and its neighbours.
+let REFINE = false;
+export function _setRefine(on) { REFINE = Boolean(on); }
+function refinePeak(ps, i) {
+  if (i <= 0 || i >= ps.pan.length - 1) return ps.t[i];
+  const y0 = ps.pan[i - 1], y1 = ps.pan[i], y2 = ps.pan[i + 1], den = y0 - 2 * y1 + y2;
+  if (!(den < 0)) return ps.t[i];
+  const d = Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / den));
+  return d >= 0 ? ps.t[i] + d * (ps.t[i + 1] - ps.t[i]) : ps.t[i] + d * (ps.t[i] - ps.t[i - 1]);
 }
 
 // Constant-slope gravity/drag model fitted to a run time: speed(t) from the start.
@@ -158,7 +171,16 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     if (ok.length) {
       const top = Math.max(...ok.map((cl) => cl.support));
       const pick = ok.filter((cl) => cl.support >= top - TIE).sort(ORDER)[0];
-      cols.push(pick.col); pointPos.push(pos); lastMid = pick.mid;
+      let picks = [pick];
+      // a camera that sees the racers pass twice (a long view down the course) gives two points,
+      // when the second passage is also shared by most racers and just as tight
+      if (TWO) {
+        const second = ok.filter((cl) => cl !== pick && cl.support >= Math.max(minSupport, Math.ceil(TWO.support * codes.length))
+          && cl.spread <= TWO.spread * Math.max(pick.spread, 0.002) && Math.abs(cl.mid - pick.mid) > (TWO.gap || cal.tauTolerance)).sort(ORDER)[0];
+        if (second) picks = [pick, second].sort((p1, p2) => p1.mid - p2.mid);
+      }
+      for (const pk of picks) { cols.push(pk.col); pointPos.push(pos); }
+      lastMid = picks[picks.length - 1].mid;
     }
   }
   const K = cols.length + 2;
