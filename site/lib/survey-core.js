@@ -16,7 +16,7 @@ export async function surveyDemuxed(d, { width = 480, stride = 2, onProgress } =
     frame.close();
     const pyr = pyramid(grayFromRGBA(ctx.getImageData(0, 0, width, h).data, width, h));
     if (prev) {
-      const r = cameraMotion(prev, pyr, { rng: seededRng(n) });
+      const r = cameraMotion(prev, pyr, { rng: seededRng(n + (globalThis.KINETICUS_SEED || 0)) });   // seed offset: tests only
       series.push({ t, M: r ? r.M : null, inliers: r ? r.inliers : 0 });
     }
     prev = pyr;

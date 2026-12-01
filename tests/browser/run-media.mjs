@@ -26,6 +26,7 @@ try {
   page.on('pageerror', (e) => console.error('pageerror', e.message));
   await page.goto(`http://127.0.0.1:${port}/tests/browser/harness.html`);
   await page.waitForFunction(() => window.ready === true);
+  if (process.env.ALPINE_SEED) await page.evaluate((v) => { globalThis.KINETICUS_SEED = Number(v); }, process.env.ALPINE_SEED);
   const r = await page.evaluate(([u, n]) => window.runClip(u, n), [`/data/${name}`, name]);
   writeFileSync(process.argv[3], JSON.stringify(r));
   console.log(JSON.stringify({ ...r, series: undefined }));
