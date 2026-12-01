@@ -58,10 +58,10 @@ export async function demux(file) {
 }
 
 // Camera motion series [{ t, M, inliers }] at analysis width, in a Web Worker when possible.
-export async function surveyClip(file, { width = 480, stride = 2, onProgress } = {}) {
+export async function surveyClip(file, { width = 480, stride = 2, seed = 0, onProgress } = {}) {
   const d = await demux(file);
   const meta = { width: d.config.codedWidth, height: d.config.codedHeight, frames: d.frames, fps: d.fps };
-  if (typeof Worker === 'undefined') return { ...meta, ...(await surveyDemuxed(d, { width, stride, onProgress })) };
+  if (typeof Worker === 'undefined') return { ...meta, ...(await surveyDemuxed(d, { width, stride, seed, onProgress })) };
   const worker = new Worker(new URL('./survey-worker.js', import.meta.url), { type: 'module' });
   try {
     return await new Promise((resolve, reject) => {
@@ -71,7 +71,7 @@ export async function surveyClip(file, { width = 480, stride = 2, onProgress } =
         else resolve({ ...meta, ...e.data.result });
       };
       worker.onerror = (e) => reject(new Error(e.message || 'survey worker failed'));
-      worker.postMessage({ demuxed: d, width, stride }, d.chunks.map((c) => c.data));
+      worker.postMessage({ demuxed: d, width, stride, seed }, d.chunks.map((c) => c.data));
     });
   } finally { worker.terminate(); }
 }

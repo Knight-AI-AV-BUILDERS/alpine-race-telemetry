@@ -1,7 +1,7 @@
 // Decode encoded frames with WebCodecs and estimate camera motion (runs in a worker or the page).
 import { grayFromRGBA, pyramid, cameraMotion, seededRng } from './flow.js';
 
-export async function surveyDemuxed(d, { width = 480, stride = 2, onProgress } = {}) {
+export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, onProgress } = {}) {
   const canvas = new OffscreenCanvas(width, Math.round((width * 9) / 16));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const series = [];
@@ -16,7 +16,7 @@ export async function surveyDemuxed(d, { width = 480, stride = 2, onProgress } =
     frame.close();
     const pyr = pyramid(grayFromRGBA(ctx.getImageData(0, 0, width, h).data, width, h));
     if (prev) {
-      const r = cameraMotion(prev, pyr, { rng: seededRng(n + (globalThis.KINETICUS_SEED || 0)) });   // seed offset: tests only
+      const r = cameraMotion(prev, pyr, { rng: seededRng(n + seed) });   // seed: 0 in the app; tests vary it
       series.push({ t, M: r ? r.M : null, inliers: r ? r.inliers : 0 });
     }
     prev = pyr;

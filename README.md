@@ -1,69 +1,92 @@
-# Alpine Race Telemetry
+# Kineticus: AI Telemetry
 
-GPS-style Downhill analysis from coaches' video alone. Drop in timecoded clips of any racer, enter the course length and the start and finish altitudes, and get live speed and run time on the video, a side-by-side of two athletes lined up at the same point on the course, the running time gain or loss, a coaching summary, and a results CSV per athlete.
+Speed, distance and time won or lost for every racer, from coaches' race video. Drop in timecoded Downhill videos, tell it the course length and heights (or skip what you don't know), and watch two racers side by side with their lines drawn on the snow, the live gap between them, and plain sentences on where the race was won. Results files come out at 10 rows per second for every racer.
 
-It is a coaching estimate, not an official timing system.
+Built for the Cloudflare x U.S. Ski & Snowboard Challenge (Alpine Race Telemetry) by Knight AI+AV. It is a coaching estimate, not official timing, and not an official product of Cloudflare or U.S. Ski & Snowboard.
 
-Live tool: https://alpine-race-telemetry.pages.dev (Cloudflare Pages). Everything runs in your browser; clips are never uploaded.
+Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Function for the AI step).
 
 ## Run it on new video
 
-1. Open the tool in a current desktop Chrome or Edge (WebCodecs is required).
-2. Enter the course length in metres and the start and finish altitudes.
-3. Choose or drop the clips. Name them `ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4` (for example `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4`); the athlete code and camera position are read from the name. Include the highest and lowest camera positions for each athlete: they anchor the run start and finish.
-4. Press **Analyse**. Clips are processed three at a time; about 15 to 20 seconds per clip on a typical laptop.
-5. Pick athlete A, athlete B and a camera, then press **Play**. Download the results CSVs under **Results files**.
+1. Open the site in a current desktop Chrome or Edge (WebCodecs is required).
+2. Answer three short questions: course length, start and finish heights, then add the videos. Every answer has an "I don't know" option (see below).
+3. Name the videos `ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4`, for example `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4`; the racer and the camera come from the name. Include the highest and lowest camera for each racer: they anchor the run start and finish.
+4. Press **Analyse the race**. Videos are read three at a time in the browser, about 15 to 20 seconds each on a typical laptop.
+5. Pick two racers and press play, or drag along the course line. While the two racers' videos are being followed, the page says "Powered by Claude, soon to be Cloudflare". Results files are under **For judges and analysts**.
 
-The timecode setting under **Timecode clock** is explained below.
+## What a coach sees
 
-## What it produces
+- **Their lines on the snow.** Claude points out the racer in four still frames of each video; a tracker then follows them every frame. The path is drawn at the racer's feet and stays fixed to the snow while the camera pans, smoothed and redrawn at the screen's refresh rate, wider where the racer is closer to the camera, with a ring under the skis and a name and speed tag.
+- **Side by side at the same point on the course.** The second racer's video is held at the same course point as the first while it plays.
+- **The course line.** Start to finish with a mark for each camera and both racers' positions at the same race time; drag it to move both videos.
+- **The gap**, live and large, and a speed and gap chart along the course with stretches without footage shaded.
+- **Where the race was won**: who leads at the end, the sections where most time changed hands and the speed behind it, and where the estimate is less certain.
+- **Results files** per racer: `athlete, time_utc, run_elapsed_s, distance_m, speed_kmh`, plus `confidence`, `source` (measured or estimated) and `time_video_tc` (the raw audio timecode).
+- Light and dark themes, keyboard support, phone layout.
 
-- **Live overlays** on each clip: speed, run time, distance down the course, and whether the value is near a camera passage or interpolated.
-- **Side-by-side**: athlete B's clip is kept at the same course point as athlete A while A plays, with the running gap shown.
-- **Speed and gap chart** along the course, with stretches that have no footage shaded.
-- **Coaching summary**: who leads at the end, the sections where most time changed hands and the speed difference behind it, where the runs were level, and where the estimate is less certain.
-- **Results CSV per athlete**, 10 rows per second over the covered part of the run: `athlete, time_utc, run_elapsed_s, distance_m, speed_kmh`, plus `confidence`, `source` (measured or estimated) and `time_video_tc` (the raw audio timecode).
+## When an input is missing
+
+| Missing | What Kineticus does |
+|---|---|
+| Course length | Estimates it from the median run time at a typical Downhill average of 90 km/h, and labels every distance as estimated. |
+| Start and finish heights | Assumes a typical Downhill gradient of 26%, and says speeds between cameras are less certain. |
+| Timecode on a video | Flags that video and leaves it out; if no video has timecode, it explains that race cameras' audio timecode is needed. |
+| A steady camera | Flags shaky footage per camera and says estimates there are less certain. |
+| Claude (switched off, offline, or the monthly AI budget reached) | Finds the racer from motion instead (the patch that does not move with the background) and says so on screen. |
+| GPS | Nothing; GPS is optional, only used to check the clock and the accuracy. |
+
+## How Claude and Cloudflare are used
+
+- The whole analysis runs in the browser; videos are never uploaded.
+- With AI on (the default), four still frames per video, 640 pixels wide, go to `POST /api/identify`, a Cloudflare Pages Function. It calls Claude (`claude-opus-5-5`, structured output) to box the racer, and returns the boxes. The API key is a Pages secret.
+- Spending is capped twice: the Anthropic workspace behind the key has a 50 USD monthly limit, and the Function keeps its own counter in Workers KV that reserves the worst-case cost before each call and settles the real cost after, with per-connection and per-minute ceilings. A typical video costs about 0.012 USD.
+- The Function accepts only the site's own origin and JSON requests.
+- The tracking, camera motion, timecode and race analysis are plain JavaScript in Web Workers, so moving the AI step to Cloudflare Workers AI later is a change to one Function.
 
 ## Approach
 
-1. **Timecode.** Each clip's left audio channel carries SMPTE linear timecode at 25 frames per second. The tool decodes it in the browser (a biphase-mark decoder written for this project) and fits media time to timecode with sub-millisecond residuals.
-2. **Camera motion.** For every second frame, the tool tracks corner features between frames (pyramidal Lucas-Kanade) and fits a similarity transform with RANSAC: pan, tilt, roll and zoom.
-3. **Camera passages.** A handheld camera pans fastest when the skier passes closest to it. Every athlete passes that same spot, so each camera gives one shared course point per athlete with an exact time. Pan peaks are grouped across athletes by their fraction of the run; the group most athletes share becomes the point (near-ties go to the stronger pan), which rejects whip-pans to find the skier.
-4. **Start and finish.** The highest camera holds still on the start until the skier pushes off; the run start is a fixed lag after its first pan, cross-checked against that camera's passage. The finish is a fixed lag after the lowest camera's clip ends. Both lags were measured on the training athletes.
-5. **Placing the shared points.** Each point's distance down the course is shared by every athlete. A gravity and drag model built from the course length and vertical drop supplies speeds at the passages, normalised by each athlete's own average speed. The points are then solved by least squares so that each athlete's segment lengths agree, with the course length fixed as the last point.
-6. **Curves.** Each athlete's distance over time is a monotone cubic curve through their own passage times at the shared points. Speed is its derivative. Gaps between athletes are compared at equal distance, never at equal time.
+1. **Timecode.** Each video's left audio channel carries SMPTE linear timecode at 25 frames per second. A biphase-mark decoder written for this project reads it and fits media time to timecode with sub-millisecond residuals.
+2. **Camera motion.** Corner features are tracked between frames (pyramidal Lucas-Kanade) and a similarity transform is fitted with RANSAC: pan, tilt, roll and zoom. The RANSAC draws are seeded, so the same videos always give the same answer.
+3. **Camera passages.** A camera pans fastest when the racer passes closest to it, and every racer passes that same spot, so each camera gives a shared course point with an exact time. Pan peaks are grouped across racers by their fraction of the run; the group most racers share wins (near-ties go to the tighter group, then the stronger pan), which rejects whip-pans to find the racer.
+4. **Start and finish.** The highest camera holds on the start until the push-off; the run start is a fixed lag after its first pan, cross-checked against its passage. The finish is a fixed lag after the lowest camera's video ends. Both lags were measured on the training racers.
+5. **Placing the shared points.** A gravity and drag model built from the course length and vertical drop gives speeds at the passages, normalised by each racer's own average speed; the points are solved by least squares so every racer's segment lengths agree, with the course length fixed as the last point.
+6. **Curves.** Each racer's distance over time is a monotone cubic curve through their own passage times. Speed is its derivative. Racers are compared at equal distance, never at equal time.
+7. **Following the racer.** In the stretch where a camera follows someone, four keyframes go to Claude. From each confident box (0.6 or more), a median-flow tracker follows the racer frame by frame: a grid of points tracked forward and back, the median shift and scale of the points that agree, with the racer's appearance as a check. A box that starts moving exactly with the background is rejected, so gate poles and fence posts are not mistaken for the racer; through a short occlusion the box coasts and is found again only where the patch moves like the racer. Stretches before each keyframe are filled by tracking backward from it.
+8. **The path.** Every past foot position is kept in the first frame's coordinates and mapped into the current frame through the camera motion, so the line stays on the snow while the camera pans.
 
 ## Accuracy against GPS
 
-Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each CSV row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input.
+Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each results row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input. Numbers are for the shipped code, which gives the same answer every time it runs on the same videos.
 
-| Athletes | Role | Speed MAE | Distance MAE | Run time error | Time error at equal distance |
+| Racers | Role | Speed error | Distance error | Run time error | Time error at equal distance |
 |---|---|---|---|---|---|
-| ADRSEJ, ERIARV, RYACOC | calibration | 7.5 km/h | 16 m | 0.07 s | 0.59 s |
-| KYLNEG, RIVRAD, SAMMOR | first holdout | 8.7 km/h | 19 m | 0.19 s | 0.76 s |
-| ALEKIL, BRYBEN, FREMOL | final holdout, untouched | 6.6 km/h | 14 m | 0.20 s | 0.57 s |
+| ADRSEJ, ERIARV, RYACOC | calibration | 6.5 km/h | 12 m | 0.07 s | 0.47 s |
+| KYLNEG, RIVRAD, SAMMOR | first holdout | 9.8 km/h | 21 m | 0.19 s | 0.83 s |
+| ALEKIL, BRYBEN, FREMOL | final holdout | 7.5 km/h | 15 m | 0.20 s | 0.61 s |
+| All nine | | 8.0 km/h | 16 m | 0.15 s | 0.64 s |
 
-All nine GPS athletes were analysed together, as the tool would be used, and every result row covers the full run. The first holdout exposed two failure modes, an operator who pans before the push-off and a camera with two pan peaks, which were fixed with structural rules (no constants refit); because those fixes were found on it, it is not fully independent. The method was then frozen (git tag `method-freeze-20261201`) before the final holdout was downloaded, and that holdout was scored once.
+Errors are mean absolute errors over every row of every run, at 10 rows per second. All nine GPS racers were analysed together, as a coach would use the tool. The first holdout exposed two failure modes (an operator who pans before the push-off, and a camera with two pan peaks), which were fixed with structural rules rather than refitted constants; because those fixes were found on it, it is not fully independent. The method was then frozen (git tag `method-freeze-20261201`) before the final holdout was downloaded.
+
+The final holdout was first scored once with the frozen method on December 1, giving 6.6 km/h, 14 m and 0.20 s. That run used an unseeded random fit for the camera motion. Seeding it, so results repeat exactly and with no other change, gives the 7.5 km/h above on the same racers. The difference comes from one camera that sees the racers pass twice, about 190 m apart; which passage it uses flipped with the random draw, and that moves the shared course points for everyone. We report the repeatable figure. Making that camera's choice stable is the next accuracy step.
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
 
-## Inputs and assumptions
+## Timecode clock
 
-- Inputs: the clips with athlete code and camera position in the file name, the course length, and the start and finish altitudes. No GPS, split times or camera locations.
-- Cameras are at fixed positions and the same position films every athlete.
-- The highest and lowest camera positions are included for each athlete.
-- **Timecode clock.** On the Beaver Creek clips the audio timecode runs 37 seconds ahead of the organizers' GPS clock. That is exactly the difference between TAI and UTC, so the timecode generator was most likely set to TAI. The evidence: with the offset, every athlete's lowest-camera clip ends 0.3 to 0.8 s after their GPS finish, the highest camera shows the start house just before the GPS start, and each camera's passage lands at the same course distance for every athlete; without it, none of that holds. `time_utc` is the timecode minus this offset (37 s by default, editable); the raw timecode stays in `time_video_tc`. If you add your own athletes' GPS files (optional), the tool measures the offset from their start and finish times and applies it; on Beaver Creek it measures 37.01 s starting from no assumption.
+On the Beaver Creek videos the audio timecode runs 37 seconds ahead of the organizers' GPS clock: exactly the difference between TAI and UTC, so the timecode generator was most likely set to TAI. With the offset, every racer's lowest-camera video ends 0.3 to 0.8 s after their GPS finish and each camera's passage lands at the same course distance for every racer; without it, none of that holds. `time_utc` is the timecode minus this offset (37 s by default, editable under Advanced); the raw timecode stays in `time_video_tc`. Add your own racers' GPS files (optional) and Kineticus measures the offset; on Beaver Creek it measures 37.01 s starting from no assumption.
 
 ## Known limitations
 
 - Between camera passages, speed comes from the course-level model, so short local changes (a turn, a jump landing) are smoothed out.
-- Accuracy depends on clean passages; a camera that never shows the skier passing close loses its point.
-- The model was calibrated on one course; a course with a very different profile may need recalibration.
-- Processing needs Chrome or Edge with WebCodecs; Safari and Firefox are not supported yet.
+- A camera that never shows the racer passing close loses its point.
+- The model was calibrated on one course; a very different profile may need recalibration.
+- Processing needs Chrome or Edge with WebCodecs.
+- The path is drawn only where the racer is visible; behind trees or safety nets it fades and resumes.
 
 ## Repository
 
-- `site/`: the deployed tool (static files on Cloudflare Pages). `site/lib/` holds the timecode decoder, camera motion, analysis engine, results writer and coaching summary.
-- `tests/`: unit tests (`npm test`) and headless-browser checks on real clips.
+- `site/`: the deployed page and its modules (`site/lib/`: timecode, camera motion, analysis, tracking, path drawing, results, coaching summary).
+- `functions/api/identify.js`: the Pages Function that asks Claude where the racer is, with the spending guard.
+- `tests/`: unit tests (`npm test`) and headless-browser checks on real videos.
 - `lab/`: the offline Python prototypes used to develop and score the method. Organizer footage and GPS are not included.
-- `site/simulation.html`: the earlier interface prototype with fictional data.
+- `BRANDING.md`: sources and rules for the Knight AI+AV, Cloudflare and U.S. Ski & Snowboard names and marks.
