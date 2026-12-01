@@ -3,12 +3,43 @@ import { analyse, CAL } from './lib/analysis.js';
 import { resultsCsv } from './lib/results.js';
 import { compare, coachingSummary, timeAtDistance } from './lib/summary.js';
 import { parseGpsCsv, detectClockOffset, scoreAgainstGps } from './lib/gps.js';
+import { trackClip } from './lib/track.js';
+import { prepareTrail, drawTrail, contentRect, videoClock } from './lib/trail.js';
 
 const $ = (id) => document.getElementById(id);
 const clips = [];   // { file, athlete, pos, cell, clock, survey }
 const gps = {};     // code -> parsed GPS (optional)
 let result = null, rows = [], A = null, B = null, playing = false, activeA = null, activeB = null;
 let here = { d: 0, uA: NaN };   // current course point when athlete A has no footage there
+const clockA = videoClock($('vidA')), clockB = videoClock($('vidB'));
+
+// ---------- following the athletes (Claude finds them, the tracker follows every frame) ----------
+const trackQueue = [];
+let trackLanes = 0, aiState = null;
+function wantTracks(codes, first = []) {
+  const fresh = (c) => c && c.survey && !c.track && !c.trackJob;
+  for (const c of first.filter(fresh).reverse()) { c.trackJob = true; trackQueue.unshift(c); }
+  for (const code of codes) for (const c of clipsOf(code).filter(fresh)) { c.trackJob = true; trackQueue.push(c); }
+  pumpTracks();
+}
+function pumpTracks() {
+  while (trackLanes < 2 && trackQueue.length) {
+    const c = trackQueue.shift();
+    trackLanes++;
+    showTracking();
+    trackClip(c.file, c.survey, { hint: 'a downhill ski racer' })
+      .then((t) => { c.track = t; c.trail = prepareTrail(t); if (t.ai) aiState = t.ai.used ? 'on' : t.ai.reason; })
+      .catch(() => { c.track = null; })
+      .finally(() => { trackLanes--; showTracking(); pumpTracks(); if (!playing) update(); });
+  }
+}
+function showTracking() {
+  const busy = trackLanes > 0 || trackQueue.length > 0, plain = aiState && aiState !== 'on';
+  $('aiFooter').hidden = !busy;
+  $('trackStatus').textContent = busy
+    ? (plain ? `Following the racers with the built-in tracker. ${aiState}.` : 'Following the racers frame by frame.')
+    : (plain ? `Racers followed with the built-in tracker. ${aiState}.` : '');
+}
 
 // ---------- slider + box controls ----------
 const sliders = {};
@@ -204,6 +235,7 @@ function refresh() {
   $('summary').replaceChildren(...coachingSummary(A, B, rows, edges).map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   const a = result.athletes[A], first = a.passages.slice(1, -1).find(Number.isFinite);
   seekTo(Number.isFinite(first) ? a.distance(first) : 0);
+  wantTracks([A, B], [activeA, activeB]);
 }
 
 // Move both athletes to course point d (metres).
@@ -249,20 +281,22 @@ function update(dHint = null, uHint = null) {
   $('gapValue').textContent = Number.isFinite(gap) ? `${Math.abs(gap).toFixed(2)} s` : '-';
   $('gapValue').style.color = !Number.isFinite(gap) || Math.abs(gap) < 0.005 ? css('--ink') : gap > 0 ? css('--a') : css('--b');
   $('gapWhere').textContent = `at ${Math.round(d).toLocaleString('en-US')} m`;
-  overlay($('ovA'), A, a, uA, css('--a'));
-  overlay($('ovB'), B, b, uB, css('--b'));
+  overlay($('ovA'), A, a, uA, css('--a'), activeA, $('vidA'), clockA);
+  overlay($('ovB'), B, b, uB, css('--b'), activeB, $('vidB'), clockB);
   // where B is at the same race time as A: the gap shown as a distance on the course
   drawStrip(d, b.distance(b.start + (uA - a.start)));
   drawChart(d);
 }
 
-function overlay(canvas, code, a, u, col) {
+function overlay(canvas, code, a, u, col, clip, video, clock) {
   const s = devicePixelRatio, w = (canvas.width = canvas.clientWidth * s), h = (canvas.height = canvas.clientHeight * s);
   const g = canvas.getContext('2d'); g.clearRect(0, 0, w, h);
   if (!Number.isFinite(u)) return;
   const v = a.speed(u) * 3.6, d = a.distance(u), conf = a.confidence(u);
   if (!Number.isFinite(v)) return;
   const num = css('--num');
+  if (clip && clip.trail && video.readyState >= 2)
+    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${13 * s}px ${num}` } });
   g.fillStyle = 'rgba(20,34,49,0.8)'; g.fillRect(12 * s, h - 74 * s, 380 * s, 62 * s);
   g.fillStyle = col; g.fillRect(12 * s, h - 74 * s, 6 * s, 62 * s);
   g.fillStyle = '#fff'; g.font = `600 ${15 * s}px ${num}`; g.fillText(code, 28 * s, h - 52 * s);
@@ -329,6 +363,7 @@ function pause() {
 }
 $('play').addEventListener('click', () => (playing ? pause() : play()));
 $('vidA').addEventListener('seeked', () => { if (!playing) update(); });
+$('vidB').addEventListener('seeked', () => { if (!playing) update(); });
 $('vidA').addEventListener('ended', () => {
   // carry on with the next camera that covers the rest of A's run
   const u = utcOf(activeA, $('vidA').currentTime) + 0.05;

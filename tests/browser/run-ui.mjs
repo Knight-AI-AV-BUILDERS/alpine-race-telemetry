@@ -12,7 +12,14 @@ const data = process.env.ALPINE_DATA || 'data/organizer';
 const [out, ...names] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const srv = http.createServer((q, s) => {
+const aiUrl = process.env.ALPINE_AI_URL || '';
+const srv = http.createServer(async (q, s) => {
+  if (q.url === '/api/identify' && q.method === 'POST') {
+    if (!aiUrl) { s.writeHead(404); s.end(); return; }
+    const chunks = []; for await (const c of q) chunks.push(c);
+    const r = await fetch(new URL('/api/identify', aiUrl), { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' }, body: Buffer.concat(chunks) });
+    s.writeHead(r.status, { 'content-type': 'application/json' }); s.end(await r.text()); return;
+  }
   const root = path.resolve(site);
   const f = path.resolve(root, '.' + decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   if (!f.startsWith(root + path.sep)) { s.writeHead(403); s.end(); return; }
@@ -50,6 +57,12 @@ try {
   report.videoState = await page.evaluate(() => ({ label: document.getElementById('play').textContent, tA: document.getElementById('vidA').currentTime, paused: document.getElementById('vidA').paused, at: document.getElementById('at').value }));
   await page.click('#play');
   report.afterPlay = await page.textContent('.gapnow');
+  // wait for the racers to be followed, then show a moment with the path drawn
+  await page.waitForFunction(() => document.getElementById('aiFooter').hidden, null, { timeout: 10 * 60 * 1000 }).catch(() => {});
+  report.trackStatus = await page.textContent('#trackStatus');
+  await page.fill('#at', process.env.ALPINE_AT || '600');
+  await page.waitForTimeout(1500);
+  await page.locator('.pair').screenshot({ path: path.join(out, 'trail.png') });
   await page.locator('.results').screenshot({ path: path.join(out, 'results.png') });
   await page.locator('.pair').screenshot({ path: path.join(out, 'side-by-side.png') });
   await page.setViewportSize({ width: 390, height: 844 });

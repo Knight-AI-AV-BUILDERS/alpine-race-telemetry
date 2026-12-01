@@ -127,3 +127,5 @@ td { font: 500 15px var(--num); font-variant-numeric: tabular-nums; }
   .slider .box input { width: 80px; }
   #gapValue { font-size: 38px; }
 }
+
+.ai-footer { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(20,34,49,0.86); color: #fff; font: 500 13px var(--num); letter-spacing: 0.02em; }

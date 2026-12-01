@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>trail harness</title>
+<style>body{margin:0;background:#111}</style>
+<video id="v" muted playsinline style="display:none"></video><canvas id="c"></canvas>
+<script type="module">
+import { prepareTrail, drawTrail, contentRect } from '/site/lib/trail.js';
+const v = document.getElementById('v'), c = document.getElementById('c');
+window.setup = async (clipUrl, trackUrl, w) => {
+  window.track = await (await fetch(trackUrl)).json();
+  window.trail = prepareTrail(window.track);
+  v.src = clipUrl;
+  await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
+  c.width = w; c.height = Math.round((w * v.videoHeight) / v.videoWidth);
+  return { n: window.track.frames.length, t0: window.track.frames[0].t, t1: window.track.frames.at(-1).t };
+};
+window.renderAt = async (t, color) => {
+  await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t; });
+  await new Promise((r) => setTimeout(r, 30));
+  const g = c.getContext('2d');
+  g.drawImage(v, 0, 0, c.width, c.height);
+  const hit = drawTrail(g, contentRect(v, c.width, c.height), window.trail, t, { color, label: { text: 'ALEKIL  64 km/h' } });
+  return { hit, png: c.toDataURL('image/jpeg', 0.85) };
+};
+window.ready = true;
+</script>
