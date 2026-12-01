@@ -340,7 +340,7 @@ function update(dHint = null, uHint = null) {
     if (activeB && vb.readyState >= 1) {
       const want = mediaOf(activeB, uB);
       if (Math.abs(vb.currentTime - want) > (playing ? 0.15 : 0.02)) vb.currentTime = want;
-      if (playing && vb.paused) vb.play();
+      if (playing && vb.paused) vb.play().catch(() => {});   // a seek can interrupt play(); harmless
     }
     gap = (uB - b.start) - (uA - a.start);
   }
@@ -446,7 +446,7 @@ function play() {
   }
   playing = true; setPlayButton(true);
   $('vidA').playbackRate = rate; $('vidB').playbackRate = rate;
-  $('vidA').play(); if (activeB) $('vidB').play();
+  $('vidA').play().catch(() => {}); if (activeB) $('vidB').play().catch(() => {});
   requestAnimationFrame(loop);
 }
 function pause() {
@@ -462,7 +462,7 @@ $('vidA').addEventListener('ended', () => {
   const next = clipsOf(A).filter((c) => spanOf(c)[1] > u).sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
   if (!next || !playing) { pause(); return; }
   activeA = next; load($('vidA'), next);
-  $('vidA').addEventListener('loadedmetadata', () => { $('vidA').currentTime = Math.max(0, mediaOf(next, Math.max(u, spanOf(next)[0]))); $('vidA').play(); }, { once: true });
+  $('vidA').addEventListener('loadedmetadata', () => { $('vidA').currentTime = Math.max(0, mediaOf(next, Math.max(u, spanOf(next)[0]))); $('vidA').play().catch(() => {}); }, { once: true });
 });
 for (const b of document.querySelectorAll('.rate button')) {
   b.addEventListener('click', () => {
