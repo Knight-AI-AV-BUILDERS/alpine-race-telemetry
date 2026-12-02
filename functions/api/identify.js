@@ -51,16 +51,21 @@ const thisMonth = () => now().slice(0, 7);
 export function createGuard({ clock = () => Date.now() } = {}) {
   const s = {
     day: '', perClient: new Map(), minute: '', minuteCalls: 0,
-    pending: 0, pendingMonth: '', seen: null,
+    pending: 0, pendingMonth: '', inflight: 0, seen: null,
     lastFlush: clock(), readDownUntil: 0, writeDownUntil: 0, flushing: null,
   };
 
+  // Real costs wait in `pending` until a flush writes them. Worst-case reservations for calls still
+  // running stay in `inflight`, in memory only, so KV never keeps a reservation that a recycled
+  // isolate can no longer settle.
   function addSpend(usd) {
     const m = thisMonth();
     if (s.pendingMonth !== m) { s.pendingMonth = m; s.pending = 0; }
     s.pending += usd;
   }
-  const unwritten = () => (s.pendingMonth === thisMonth() ? s.pending : 0);
+  const reserve = (usd) => { s.inflight += usd; };
+  const release = (usd) => { s.inflight = Math.max(0, s.inflight - usd); };
+  const unwritten = () => (s.pendingMonth === thisMonth() ? s.pending : 0) + s.inflight;
 
   // The month's recorded spend, from KV at most once a minute; the last known value if KV fails.
   async function recorded(kv) {
@@ -110,7 +115,7 @@ export function createGuard({ clock = () => Date.now() } = {}) {
     return s.flushing;
   }
 
-  return { addSpend, unwritten, recorded, admit, flush, state: s };
+  return { addSpend, reserve, release, unwritten, recorded, admit, flush, state: s };
 }
 
 const guard = createGuard();
@@ -167,7 +172,7 @@ export async function onRequestPost(context) {
   if (limited) return json({ fallback: true, reason: limited }, 429);
 
   // reserve the worst case in memory first, so parallel calls in this isolate see it at once
-  guard.addSpend(WORST_CASE_USD);
+  guard.reserve(WORST_CASE_USD);
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   try {
     const response = await client.beta.messages.parse({
@@ -183,12 +188,15 @@ export async function onRequestPost(context) {
       ] }],
     });
     const cost = costOf(response.model, response.usage);
-    if (cost !== null && cost < WORST_CASE_USD) guard.addSpend(cost - WORST_CASE_USD);   // settle; unknown or pricier keeps the reservation
+    guard.release(WORST_CASE_USD);
+    guard.addSpend(cost === null ? WORST_CASE_USD : cost);   // unknown model: count the worst case
     later(context, guard.flush(kv));
     if (response.stop_reason === 'refusal' || !response.parsed_output) return json({ fallback: true, reason: 'AI could not identify the subject' });
     return json({ ...response.parsed_output, model: response.model, costUsd: cost === null ? null : Number(cost.toFixed(5)) });
   } catch (err) {
-    // the reservation stays: an error that may have been billed still counts
+    // an API error reply is not billed; anything else (timeout, dropped connection) might be
+    guard.release(WORST_CASE_USD);
+    if (!(err instanceof Anthropic.APIError) || err instanceof Anthropic.APIConnectionError) guard.addSpend(WORST_CASE_USD);
     later(context, guard.flush(kv));
     if (err instanceof Anthropic.RateLimitError) return json({ fallback: true, reason: 'AI is busy, using the built-in tracker' }, 429);
     if (err instanceof Anthropic.AuthenticationError) return json({ fallback: true, reason: 'AI tracking is not configured' }, 503);

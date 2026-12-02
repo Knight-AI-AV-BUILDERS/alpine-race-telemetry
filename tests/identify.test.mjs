@@ -85,3 +85,37 @@ test('per-connection ceiling needs no storage', async () => {
   assert.equal(res.status, 429);
   assert.equal(kv.puts, 0);
 });
+
+test('KV holds only real costs, never reservations for calls still running', async () => {
+  const mod = await load(), kv = fakeKV();
+  const realFetch = globalThis.fetch;
+  let open = [];
+  globalThis.fetch = (...a) => new Promise((resolve) => open.push(() => resolve(realFetch(...a))));
+  try {
+    const calls = Array.from({ length: 8 }, () => post(mod, env(kv)));
+    while (open.length < 8) await new Promise((r) => setTimeout(r, 5));
+    await mod._guard.flush(kv, { force: true });          // an isolate recycled now must not leave 8 x 0.16 behind
+    assert.equal(kv.puts, 0);
+    assert.ok(mod._guard.unwritten() >= 8 * 0.16 - 1e-9, 'in-flight calls still count against the cap');
+    open.forEach((go) => go()); open = [];
+    assert.ok((await Promise.all(calls)).every((r) => r.status === 200));
+    await mod._guard.flush(kv, { force: true });
+    assert.ok(Math.abs(kv.value() - 0.4) < 1e-9, `KV ${kv.value()}`);
+    assert.ok(Math.abs(mod._guard.unwritten()) < 1e-9);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('an API error reply costs nothing; a dropped connection counts the worst case', async () => {
+  const realFetch = globalThis.fetch;
+  try {
+    const a = await load();
+    globalThis.fetch = async () => new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'busy' } }), { status: 529, headers: { 'content-type': 'application/json' } });
+    const r = await post(a, env(fakeKV()));
+    assert.equal((await r.json()).fallback, true);
+    assert.equal(a._guard.unwritten(), 0);
+    const b = await load();
+    globalThis.fetch = async () => { throw new TypeError('network down'); };
+    await post(b, env(fakeKV()));
+    assert.ok(Math.abs(b._guard.unwritten() - 0.16) < 1e-9);
+  } finally { globalThis.fetch = realFetch; }
+});
