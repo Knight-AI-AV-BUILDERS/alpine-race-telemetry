@@ -12,12 +12,12 @@ window.setup = async (clipUrl, trackUrl, w) => {
   c.width = w; c.height = Math.round((w * v.videoHeight) / v.videoWidth);
   return { n: window.track.frames.length, t0: window.track.frames[0].t, t1: window.track.frames.at(-1).t };
 };
-window.renderAt = async (t, color) => {
+window.renderAt = async (t, color, labelText) => {
   await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t; });
   await new Promise((r) => setTimeout(r, 30));
   const g = c.getContext('2d');
   g.drawImage(v, 0, 0, c.width, c.height);
-  const hit = drawTrail(g, contentRect(v, c.width, c.height), window.trail, t, { color, label: { text: 'ERIARV  101 km/h' } });
+  const hit = drawTrail(g, contentRect(v, c.width, c.height), window.trail, t, { color, scale: c.width / 960, label: labelText ? { text: labelText, font: `600 ${12 * c.width / 960}px Arial` } : null });
   return { hit, png: c.toDataURL('image/jpeg', 0.85) };
 };
 window.ready = true;
