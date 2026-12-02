@@ -1,7 +1,7 @@
 // From surveyed clips to per-athlete distance/speed curves (browser port of lab/pipeline.py).
 // Inputs only what judges provide: timecoded clips (athlete + POS), course length, start and
 // finish altitude. Calibration constants come from the Beaver Creek training athletes.
-import { placePoints, athleteCurve } from './engine.js';
+import { placePoints, athleteCurve, priorCurve } from './engine.js';
 
 export const CAL = {
   clockOffsetS: 37.0,          // video timecode minus GPS clock (TAI-UTC) on the organizer data
@@ -20,7 +20,11 @@ export const CAL = {
 const G = 9.81;
 // passage cluster choice: most athletes, then tightest agreement in run fraction, then stronger pan
 let TIE = 1, ORDER = (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength);
-let TWO = null;
+export const _debug = { clusters: [] };   // for lab scripts
+let TWO = null, ALLPTS = null, FRAC = 0, SHAPE = null;
+export function _setShape(o) { SHAPE = o || null; }
+export function _setFrac(f) { FRAC = Number(f) || 0; }
+export function _setAllPoints(support, spread, gap) { ALLPTS = support ? { support, spread, gap } : null; }
 export function _setTwo(support, spread, gap) { TWO = support ? { support, spread, gap } : null; }
 export function _setRule(tie, order) { TIE = tie; ORDER = order === 'spread' ? (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength) : (p1, p2) => p2.strength - p1.strength; }
 const median = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN; };
@@ -137,7 +141,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   // shared course points: every cluster of pan peaks that agrees across athletes (a camera can give two)
   const tau = (c, u) => (u - start[c]) / (finish[c] - start[c]);
   const minSupport = Math.max(1, Math.min(2, codes.length), Math.ceil(codes.length / 2));
-  const cols = [], pointPos = [];
+  const cols = [], pointPos = [], allClusters = [];
   let lastMid = -Infinity;
   for (const pos of positions) {
     const cand = [];
@@ -165,12 +169,14 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
       best.near.forEach((r) => used.add(r));
       clusters.push({ mid, col, support: best.support, strength, spread });
     }
+    _debug.clusters.push({ pos, codes, clusters: clusters.map((cl) => ({ mid: +cl.mid.toFixed(4), support: cl.support, spread: +cl.spread.toFixed(4), strength: Math.round(cl.strength), col: cl.col })) });
     // one point per camera, after the previous camera's point: the cluster most athletes share,
     // then the tightest agreement (the true passage is one spot), then the stronger pan
     const ok = clusters.filter((cl) => cl.mid > lastMid);
     if (ok.length) {
       const top = Math.max(...ok.map((cl) => cl.support));
-      const pick = ok.filter((cl) => cl.support >= top - TIE).sort(ORDER)[0];
+      const floor = FRAC ? Math.max(minSupport, Math.ceil(FRAC * codes.length)) : top - TIE;
+      const pick = (ok.filter((cl) => cl.support >= floor).length ? ok.filter((cl) => cl.support >= floor) : ok.filter((cl) => cl.support === top)).sort(ORDER)[0];
       let picks = [pick];
       // a camera that sees the racers pass twice (a long view down the course) gives two points,
       // when the second passage is also shared by most racers and just as tight
@@ -179,9 +185,24 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
           && cl.spread <= TWO.spread * Math.max(pick.spread, 0.002) && Math.abs(cl.mid - pick.mid) > (TWO.gap || cal.tauTolerance)).sort(ORDER)[0];
         if (second) picks = [pick, second].sort((p1, p2) => p1.mid - p2.mid);
       }
-      for (const pk of picks) { cols.push(pk.col); pointPos.push(pos); }
+      for (const pk of picks) { cols.push(pk.col); pointPos.push(pos); pk.picked = true; }
       lastMid = picks[picks.length - 1].mid;
     }
+    for (const cl of clusters) allClusters.push({ ...cl, pos });
+  }
+  // every tight passage as a shared point: a cluster whose racers agree closely in run fraction is a
+  // precise spot on the course, whichever camera saw it (several per camera are fine)
+  if (ALLPTS) {
+    const keep = allClusters.filter((cl) => cl.picked || (cl.support >= Math.max(minSupport, Math.ceil(ALLPTS.support * codes.length)) && cl.spread <= ALLPTS.spread))
+      .sort((p1, p2) => p1.mid - p2.mid);
+    const chosen = [];
+    for (const cl of keep) {
+      const prev = chosen[chosen.length - 1];
+      if (prev && cl.mid - prev.mid < ALLPTS.gap) { if (cl.spread < prev.spread) chosen[chosen.length - 1] = cl; continue; }
+      chosen.push(cl);
+    }
+    cols.length = 0; pointPos.length = 0;
+    for (const cl of chosen) { cols.push(cl.col); pointPos.push(cl.pos); }
   }
   const K = cols.length + 2;
   const t = codes.map((c, i) => [start[c], ...cols.map((col) => col[i]), finish[c]]);
@@ -215,7 +236,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   const { x } = placePoints(t, v, L);
   const result = { points: x, positions, pointPos, start, finish, athletes: {} };
   codes.forEach((c, i) => {
-    const curve = athleteCurve(t[i], x);
+    const curve = SHAPE ? priorCurve(t[i], x, (u) => models[i].speed(u - start[c]), SHAPE) : athleteCurve(t[i], x);
     const spans = Object.values(clipInfo).filter((ci) => ci.pos !== undefined && clipInfo[`${c}:${ci.pos}`] === ci)
       .map((ci) => [Math.max(ci.u0, start[c]), Math.min(ci.u1, finish[c])]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
     const merged = [];

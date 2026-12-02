@@ -2,8 +2,11 @@
 // Usage: node run-analysis.mjs <survey dir> <out dir> <course length> <start alt> <finish alt>
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { analyse, CAL, _setRule, _setRefine, _setTwo } from '../../site/lib/analysis.js';
+import { analyse, CAL, _setRule, _setRefine, _setTwo, _setAllPoints, _setFrac, _setShape } from '../../site/lib/analysis.js';
 if (process.env.ALPINE_REFINE) _setRefine(true);
+if (process.env.ALPINE_FRAC) _setFrac(process.env.ALPINE_FRAC);
+if (process.env.ALPINE_SHAPE) { const [sm, an] = process.env.ALPINE_SHAPE.split(",").map(Number); _setShape({ smooth: sm, anchor: an }); }
+if (process.env.ALPINE_ALLPTS) { const [a, b, g] = process.env.ALPINE_ALLPTS.split(",").map(Number); _setAllPoints(a, b, g); }
 if (process.env.ALPINE_TWO) { const [a, b, g] = process.env.ALPINE_TWO.split(",").map(Number); _setTwo(a, b, g); }
 if (process.env.ALPINE_RULE) { const [tie, order] = process.env.ALPINE_RULE.split(','); _setRule(Number(tie), order); }
 import { resultsCsv } from '../../site/lib/results.js';

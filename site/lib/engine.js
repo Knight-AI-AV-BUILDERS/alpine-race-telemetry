@@ -118,3 +118,45 @@ export function athleteCurve(tPass, x) {
   const pts = tPass.map((t, k) => [t, x[k]]).filter(([t]) => fin(t)).sort((a, b) => a[0] - b[0]);
   return pchip(pts.map((p) => p[0]), pts.map((p) => p[1]));
 }
+
+// Speed shaped by a prior: v(t) = prior(t) * c(t), with c piecewise linear between passages and as
+// smooth as possible, solved so each segment between passages covers exactly its distance. The prior
+// (a gravity and drag model) supplies the shape between cameras that passage times alone cannot.
+export function priorCurve(tPass, x, prior, { dt = 0.02, smooth = 4, anchor = 0.3 } = {}) {
+  const knots = tPass.map((t, k) => [t, x[k]]).filter(([t]) => fin(t)).sort((a, b) => a[0] - b[0]);
+  const K = knots.length;
+  if (K < 2) return athleteCurve(tPass, x);
+  const t0 = knots[0][0], t1 = knots[K - 1][0], n = Math.max(2, Math.ceil((t1 - t0) / dt) + 1), step = (t1 - t0) / (n - 1);
+  const grid = Float64Array.from({ length: n }, (_, i) => t0 + i * step);
+  const vp = grid.map((t) => Math.max(1, prior(t)));
+  // A[k], B[k]: integral of the prior times the falling and rising hat over segment k
+  const seg = new Int32Array(n); let k = 0;
+  for (let i = 0; i < n; i++) { while (k < K - 2 && grid[i] >= knots[k + 1][0]) k++; seg[i] = k; }
+  const A = new Float64Array(K - 1), B = new Float64Array(K - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const kk = seg[i], ta = knots[kk][0], tb = knots[kk + 1][0], tm = grid[i] + step / 2;
+    const s = Math.min(1, Math.max(0, (tm - ta) / (tb - ta))), v = 0.5 * (vp[i] + vp[i + 1]) * step;
+    A[kk] += v * (1 - s); B[kk] += v * s;
+  }
+  const rows = [], rhs = [], W = 50;
+  for (let q = 0; q < K - 1; q++) { const r = new Float64Array(K); r[q] = A[q] * W / 100; r[q + 1] = B[q] * W / 100; rows.push(r); rhs.push((knots[q + 1][1] - knots[q][1]) * W / 100); }
+  for (let q = 1; q < K - 1; q++) {
+    const d1 = knots[q][0] - knots[q - 1][0], d2 = knots[q + 1][0] - knots[q][0], r = new Float64Array(K);
+    r[q - 1] = smooth / d1; r[q] = -smooth / d1 - smooth / d2; r[q + 1] = smooth / d2; rows.push(r); rhs.push(0);
+  }
+  for (let q = 0; q < K; q++) { const r = new Float64Array(K); r[q] = anchor; rows.push(r); rhs.push(anchor); }
+  const c = solveLeastSquares(rows, rhs);
+  const v = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const kk = seg[i], ta = knots[kk][0], tb = knots[kk + 1][0], s = Math.min(1, Math.max(0, (grid[i] - ta) / (tb - ta))); v[i] = vp[i] * Math.max(0.05, c[kk] * (1 - s) + c[kk + 1] * s); }
+  // integrate, then stretch each segment so it lands exactly on its passage distance
+  const xs = new Float64Array(n); xs[0] = knots[0][1];
+  for (let i = 1; i < n; i++) xs[i] = xs[i - 1] + 0.5 * (v[i - 1] + v[i]) * step;
+  const xi = Float64Array.from(xs);
+  for (let q = 0; q < K - 1; q++) {
+    const ia = Math.round((knots[q][0] - t0) / step), ib = Math.round((knots[q + 1][0] - t0) / step);
+    const got = xs[ib] - xs[ia], want = knots[q + 1][1] - knots[q][1], f = got > 0 ? want / got : 1;
+    for (let i = ia + 1; i <= ib; i++) { xi[i] = knots[q][1] + (xs[i] - xs[ia]) * f; v[i] *= f; }
+  }
+  const at = (arr) => (t) => { if (!(t >= t0 && t <= t1)) return NaN; const u = (t - t0) / step, i = Math.min(n - 2, Math.floor(u)), f = u - i; return arr[i] * (1 - f) + arr[i + 1] * f; };
+  return { value: at(xi), slope: at(v) };
+}
