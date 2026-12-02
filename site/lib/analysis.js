@@ -234,6 +234,10 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     codes.forEach((c, i) => { if (Number.isFinite(t[i][k])) v[i][k] = m * meanSpeed[i]; });
   }
   const { x } = placePoints(t, v, L);
+  // camera distances the coach knows (metres from the start) replace the estimated placement
+  const known = course.cameraDistances || {};
+  for (let k = 1; k < K - 1; k++) { const d = Number(known[pointPos[k - 1]]); if (Number.isFinite(d) && d > 0 && d < L) x[k] = d; }
+  for (let k = 1; k < K; k++) x[k] = Math.max(x[k], x[k - 1]);
   const result = { points: x, positions, pointPos, start, finish, athletes: {} };
   codes.forEach((c, i) => {
     const curve = SHAPE ? priorCurve(t[i], x, (u) => models[i].speed(u - start[c]), SHAPE) : athleteCurve(t[i], x);

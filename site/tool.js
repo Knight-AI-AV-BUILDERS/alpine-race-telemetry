@@ -129,6 +129,16 @@ $('gpsFiles').addEventListener('change', async (e) => {
   $('status').textContent = `GPS for ${Object.keys(gps).join(', ')} will be used to check the clock and the accuracy.`;
 });
 
+// "1: 50, 2: 610" -> { 1: 50, 2: 610 }, keeping only distances inside the course
+export function parseCameraDistances(text, L) {
+  const out = {};
+  for (const m of String(text || '').matchAll(/(\d{1,2})\s*[:=]\s*(\d+(?:\.\d+)?)/g)) {
+    const d = Number(m[2]);
+    if (d > 0 && d < L) out[Number(m[1])] = d;
+  }
+  return out;
+}
+
 // shaky footage: the camera-motion fit keeps few agreeing points
 const median = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
 const isShaky = (survey) => median(survey.series.map((s) => s.inliers)) < 25;
@@ -187,7 +197,9 @@ $('run').addEventListener('click', async () => {
     }
     if (unknown.height) notes.push(`Vertical drop assumed from a typical Downhill gradient of ${Math.round(TYPICAL_GRADIENT * 100)}%, so speeds between cameras are less certain.`);
     if (clips.some((c) => c.shaky)) notes.push(`Shaky footage from ${[...new Set(clips.filter((c) => c.shaky).map((c) => `camera ${c.pos}`))].join(', ')}: estimates there are less certain.`);
-    const course = { length: L, startAltitude: dropFor(L), finishAltitude: 0 };
+    const cameraDistances = parseCameraDistances($('camDist').value, L);
+    if (Object.keys(cameraDistances).length) notes.push(`Camera distances you entered were used for camera ${Object.keys(cameraDistances).join(', ')}.`);
+    const course = { length: L, startAltitude: dropFor(L), finishAltitude: 0, cameraDistances };
     result = analyse(athletes, course, { cal });
     const withGps = Object.fromEntries(Object.entries(gps).filter(([c]) => result.athletes[c]));
     let clockNote = '';

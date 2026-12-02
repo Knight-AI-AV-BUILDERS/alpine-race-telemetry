@@ -33,6 +33,7 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 | Timecode on a video | Flags that video and leaves it out; if no video has timecode, it explains that race cameras' audio timecode is needed. |
 | A steady camera | Flags shaky footage per camera and says estimates there are less certain. |
 | Claude (switched off, offline, or the monthly AI budget reached) | Finds the racer from motion instead (the patch that does not move with the background) and says so on screen. |
+| Camera distances | Estimated from the race times; enter them under Advanced if you know them to about 10 m. |
 | GPS | Nothing; GPS is optional, only used to check the clock and the accuracy. |
 
 ## How Claude and Cloudflare are used
@@ -72,6 +73,10 @@ The final holdout was first scored once with the frozen method on December 1, gi
 What we tried after the freeze, choosing only on the calibration and first-holdout racers: a passage rule that keeps that camera's choice fixed (better on those six racers, worse on the final holdout, so not shipped); using every tight passage as a course point; a speed curve shaped by the gravity and drag model; and speed measured from the tracked racer's size and motion at each camera. None lowered the error. The remaining error comes from where each camera sits on the course (up to about 35 m off), which passage times alone cannot pin down.
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
+
+## If you know where the cameras are
+
+Under Advanced you can enter each camera's distance from the start, for example from the course map or a GPS watch. Kineticus then uses those distances instead of estimating them, which is where most of its remaining error comes from. On the six calibration and first-holdout racers, exact camera distances lower the speed error from 8.2 to 6.2 km/h, and distances known to about 10 m give 6.6 km/h. Distances off by 25 m make it much worse (14 km/h), so leave the field empty if unsure. The Beaver Creek accuracy above does not use this: it is video only.
 
 ## Timecode clock
 

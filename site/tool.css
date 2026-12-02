@@ -265,3 +265,7 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
   .scene-trail, .scene-trail-glow { stroke-dashoffset: 0; animation: none; }
   .scene-racer { offset-distance: 100%; animation: none; }
 }
+
+.field { display: block; font-weight: 500; margin: 18px 0 6px; }
+input.text { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-stretch: var(--wide); }
+input.text:focus { border-color: var(--ink); }

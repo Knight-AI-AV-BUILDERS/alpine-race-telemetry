@@ -28,7 +28,7 @@ const cal = { ...CAL, ...(process.env.ALPINE_CAL ? JSON.parse(process.env.ALPINE
 const speedAt = process.env.ALPINE_VTRACK
   ? loadTrackVision(process.env.ALPINE_VTRACK, dir, { offset: cal.clockOffsetS })
   : process.env.ALPINE_VISION ? loadVision(process.env.ALPINE_VISION, Number(process.env.ALPINE_BODY || 1.284)) : null;
-const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) }, { cal, speedAt });
+const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa), cameraDistances: process.env.ALPINE_CAMS ? JSON.parse(process.env.ALPINE_CAMS) : undefined }, { cal, speedAt });
 console.log('points', res.points.map((x) => Math.round(x)).join(' '));
 writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, pointPos: res.pointPos, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));
 for (const [code, a] of Object.entries(res.athletes)) {

@@ -92,6 +92,9 @@
             <input id="gpsFiles" type="file" accept=".csv,text/csv" multiple>
             <span>GPS files for your own racers, to check the clock and the accuracy (optional).</span>
           </label>
+          <label class="field" for="camDist">Camera distances from the start, if you know them to about 10 m</label>
+          <input id="camDist" class="text" type="text" placeholder="1: 50, 2: 610, 3: 740" autocomplete="off" spellcheck="false">
+          <p class="note">From the course map or a GPS watch, camera number then metres. A wrong distance makes the estimate worse, so leave it empty if unsure.</p>
           <div class="slider" data-key="offset" data-min="-60" data-max="60" data-step="0.001" data-value="37" data-unit="s"><label for="offset">Timecode minus UTC</label></div>
           <p class="note">On the Beaver Creek videos the timecode runs 37 s ahead of GPS time. Add GPS files and Kineticus measures it for you.</p>
         </details>

@@ -51,6 +51,7 @@ try {
   if (process.env.ALPINE_UNKNOWN) await page.click('[data-unknown="height"]');
   await page.click('.screen[data-screen="2"] [data-go="3"]');
   if (process.env.ALPINE_NOAI) { await page.click('.advanced summary'); await page.uncheck('#useAi'); }
+  if (process.env.ALPINE_CAMDIST) { if (!(await page.isVisible('#camDist'))) await page.click('.advanced summary'); await page.fill('#camDist', process.env.ALPINE_CAMDIST); }
   await page.setInputFiles('#files', names.map((n) => path.join(data, n)));
   if (process.env.ALPINE_GPS) { await page.click('.advanced summary').catch(() => {}); await page.setInputFiles('#gpsFiles', process.env.ALPINE_GPS.split(';').map((n) => path.join(data, n))); }
   report.listed = await page.locator('#matrix .cell[title$=".MP4"], #matrix .cell[title$=".mp4"]').count();
@@ -61,6 +62,7 @@ try {
   report.summary = await page.locator('#summary li').allTextContents();
   report.downloads = await page.locator('#downloads a').allTextContents();
   report.gpsClock = await page.textContent('#gpsClock');
+  report.assumptions = await page.textContent('#assumptions');
   report.gpsRows = await page.locator('#gpsTable tbody tr').allTextContents();
   report.offsetField = await page.inputValue('#offset');
   await page.screenshot({ path: path.join(out, 'results.png'), fullPage: true });
