@@ -115,12 +115,28 @@
     <section class="results" id="results" hidden aria-label="Compare two racers">
       <div class="results-head">
         <h1>Compare two racers</h1>
-        <button id="backToSetup" class="secondary" type="button">Change course or videos</button>
+        <div class="head-actions">
+          <button id="statsToggle" class="secondary stats-toggle" type="button" aria-expanded="false" aria-controls="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>Stats</button>
+          <button id="backToSetup" class="secondary" type="button">Change course or videos</button>
+        </div>
       </div>
       <div class="pickers">
         <div class="picker a"><span class="dot" aria-hidden="true"></span><div id="athA" class="chips" role="radiogroup" aria-label="First racer"></div></div>
         <div class="picker b"><span class="dot" aria-hidden="true"></span><div id="athB" class="chips" role="radiogroup" aria-label="Second racer"></div></div>
       </div>
+
+      <section id="stats" class="stats" hidden aria-label="Stats">
+        <div class="stats-bar">
+          <div id="statsWho" class="seg" role="radiogroup" aria-label="Racer"></div>
+          <div id="statsScope" class="seg" role="radiogroup" aria-label="Stats for">
+            <button type="button" role="radio" data-scope="run" aria-checked="true">Whole run</button>
+            <button type="button" role="radio" data-scope="clip" aria-checked="false">This clip</button>
+          </div>
+        </div>
+        <p id="statsNote" class="stats-note" hidden></p>
+        <div id="statGrid" class="stat-grid"></div>
+        <div id="statSplits"></div>
+      </section>
 
       <div class="pair">
         <figure><div class="stage"><video id="vidA" muted playsinline></video><canvas id="ovA"></canvas></div><figcaption id="capA"></figcaption></figure>
