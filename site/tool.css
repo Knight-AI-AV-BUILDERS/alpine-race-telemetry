@@ -351,8 +351,10 @@ input.text:focus { border-color: var(--ink); }
 .seg button.a[aria-checked="true"] { background: var(--a); color: #fff; }
 .seg button.b[aria-checked="true"] { background: var(--b); color: #fff; }
 .stats-note { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.stat { background: var(--surface); padding: 14px 16px 15px; display: grid; gap: 3px; align-content: start; min-width: 0; }
+/* hairlines drawn by each tile (right and bottom), clipped at the frame, so a short last row stays clean */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.stat { position: relative; background: var(--surface); padding: 14px 16px 15px; display: grid; gap: 3px; align-content: start; min-width: 0; }
+.stat::after { content: ""; position: absolute; inset: 0 -1px -1px 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); pointer-events: none; z-index: 1; }
 .stat-label { color: var(--muted); font-size: 13px; }
 .stat-value { font-size: 26px; font-weight: 650; font-stretch: 104%; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .stat-sub { color: var(--muted); font-size: 12.5px; min-height: 1em; }
