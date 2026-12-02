@@ -7,6 +7,8 @@
   <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
   <title>Kineticus: AI Telemetry</title>
   <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="brand/kineticus-icon-180.png">
+  <meta name="theme-color" content="#0a1f3d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
@@ -62,6 +64,7 @@
         <div class="slider" data-key="length" data-min="500" data-max="4500" data-step="1" data-value="2349" data-unit="m"><label for="length">Course length</label></div>
         <p class="unknown-note" id="lengthNote" hidden>Kineticus will estimate it from the race times, at a typical Downhill average of 90 km/h. Distances will be marked as estimated.</p>
         <div class="nav"><button class="link" type="button" data-unknown="length">I don't know the length</button><button class="primary" type="button" data-go="2">Continue</button></div>
+        <p class="demo-line">First time here? <button class="demo-btn" type="button" data-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Use Beaver Creek demo (2 racers)</button></p>
       </div>
 
       <div class="screen" data-screen="2" hidden>
@@ -83,6 +86,7 @@
           <strong>Drop videos here or choose files</strong>
           <span>Steady footage works best: a camera on a tripod, or one held still while it follows the racer.</span>
         </label>
+        <div class="demo-row"><button id="demoBtn" class="demo-btn" type="button" data-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Use Beaver Creek demo (2 racers)</button><span class="note">Two racers, eight cameras, about 90 MB. Ready in a few minutes.</span></div>
         <div id="matrix" class="matrix" hidden></div>
         <details class="advanced">
           <summary>Advanced</summary>

@@ -119,6 +119,39 @@ const cellState = (c, text, frac = null, cls = null) => {
 };
 
 $('files').addEventListener('change', (e) => addFiles(e.target.files));
+
+// One click: the Beaver Creek course, two racers' videos from this site, then the analysis.
+async function startDemo() {
+  const buttons = document.querySelectorAll('[data-demo]');
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    go(3);
+    const man = await (await fetch('demo-clips/manifest.json', { cache: 'no-cache' })).json();
+    for (const w of ['length', 'height']) if (unknown[w]) document.querySelector(`[data-unknown="${w}"]`).click();
+    sliders.length.set(man.course.length); sliders.startAlt.set(man.course.startAlt); sliders.finishAlt.set(man.course.finishAlt);
+    const total = man.files.reduce((a, f) => a + f.bytes, 0);
+    let got = 0;
+    const show = () => { $('status').textContent = `Loading the demo videos: ${Math.round((100 * got) / total)}%`; $('meterFill').style.width = `${Math.round((100 * got) / total)}%`; };
+    show();
+    const files = new Array(man.files.length), queue = man.files.map((f, i) => [f, i]);
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (queue.length) {
+        const [f, i] = queue.shift();
+        const r = await fetch(`demo-clips/${encodeURIComponent(f.name)}`);
+        if (!r.ok) throw new Error(`${f.name}: ${r.status}`);
+        const reader = r.body.getReader(), parts = [];
+        for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; show(); }
+        files[i] = new File(parts, f.name, { type: 'video/mp4' });
+      }
+    }));
+    $('meterFill').style.width = '0';
+    addFiles(files);
+    $('run').click();
+  } catch (err) {
+    $('status').textContent = `The demo could not load: ${err.message}`;
+  } finally { buttons.forEach((b) => { b.disabled = false; }); }
+}
+document.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', startDemo));
 $('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
 $('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
 $('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); addFiles(e.dataTransfer.files); });
