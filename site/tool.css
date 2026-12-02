@@ -97,7 +97,7 @@ h3 { font-weight: 600; font-size: 16px; margin: 22px 0 6px; }
 .nav .spacer { flex: 1; }
 .nav .link:first-child { margin-right: auto; }
 .unknown-note { border-left: 2px solid var(--a); padding: 2px 0 2px 14px; color: var(--ink); max-width: 60ch; }
-.slider.is-unknown { opacity: 0.35; pointer-events: none; }
+.slider.is-unknown .box, .slider.is-unknown input[type=range] { opacity: 0.35; pointer-events: none; }
 .derived { font-stretch: var(--wide); color: var(--muted); margin: 2px 0 0; }
 
 /* slider with a box */
@@ -280,3 +280,19 @@ input.text:focus { border-color: var(--ink); }
 .demo-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 16px; }
 .demo-row .note { margin: 0; }
 .demo-line { margin: 34px 0 0; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.slider { grid-template-areas: "label box" "range range"; }
+.slider label { display: inline-flex; align-items: center; gap: 10px; }
+.slider .idk { position: relative; grid-area: unset; grid-row: 1; grid-column: 1; justify-self: end; margin-right: 12px; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.slider .idk[aria-pressed="true"] { border-color: var(--gold); color: var(--ink); }
+.slider .idk:hover { color: var(--ink); border-color: var(--ink); }
+.courses { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -14px 0 26px; }
+.courses-label { color: var(--muted); font-size: 14px; }
+.course-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.course-chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); overflow: hidden; }
+.course-chip button { background: none; border: 0; padding: 7px 14px; cursor: pointer; font-weight: 600; font-stretch: var(--wide); font-size: 14px; color: var(--ink); }
+.course-chip button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.course-chip .remove { padding: 7px 10px 7px 4px; color: var(--muted); font-weight: 400; }
+.save-course { margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+.save-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.save-row input.text { flex: 1 1 220px; }

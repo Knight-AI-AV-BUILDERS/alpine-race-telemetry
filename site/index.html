@@ -60,21 +60,25 @@
 
       <div class="screen" data-screen="1">
         <h1>How long is the course?</h1>
-        <p class="lede">From the start gate to the finish line. Set for Beaver Creek; change it for your course.</p>
-        <div class="slider" data-key="length" data-min="500" data-max="4500" data-step="1" data-value="2349" data-unit="m"><label for="length">Course length</label></div>
-        <p class="unknown-note" id="lengthNote" hidden>Kineticus will estimate it from the race times, at a typical Downhill average of 90 km/h. Distances will be marked as estimated.</p>
-        <div class="nav"><button class="link" type="button" data-unknown="length">I don't know the length</button><button class="primary" type="button" data-go="2">Continue</button></div>
+        <p class="lede">From the start gate to the finish line.</p>
+        <div class="courses" aria-label="Your courses"><span class="courses-label">Your courses</span><div id="courseChips" class="course-chips"></div></div>
+        <div class="slider" data-key="length" data-min="500" data-max="4500" data-step="1" data-value="2349" data-unit="m" data-idk="Kineticus will estimate it from the race times, at a typical Downhill average of 90 km/h. Distances will be marked as estimated."><label for="length">Course length</label></div>
+        <div class="nav"><span class="spacer"></span><button class="primary" type="button" data-go="2">Continue</button></div>
         <p class="demo-line">First time here? <button class="demo-btn" type="button" data-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Use Beaver Creek demo (2 racers)</button></p>
       </div>
 
       <div class="screen" data-screen="2" hidden>
         <h1>How high are the start and the finish?</h1>
         <p class="lede">Height above sea level. The drop tells Kineticus how quickly racers build speed.</p>
-        <div class="slider" data-key="startAlt" data-min="0" data-max="4500" data-step="1" data-value="3459" data-unit="m"><label for="startAlt">Start</label></div>
-        <div class="slider" data-key="finishAlt" data-min="0" data-max="4500" data-step="1" data-value="2846" data-unit="m"><label for="finishAlt">Finish</label></div>
+        <div class="slider" data-key="startAlt" data-min="0" data-max="4500" data-step="1" data-value="3459" data-unit="m" data-idk="Kineticus will take the drop from a typical Downhill gradient of 26%. Speeds between cameras will be less certain."><label for="startAlt">Start</label></div>
+        <div class="slider" data-key="finishAlt" data-min="0" data-max="4500" data-step="1" data-value="2846" data-unit="m" data-idk="Kineticus will take the drop from a typical Downhill gradient of 26%. Speeds between cameras will be less certain."><label for="finishAlt">Finish</label></div>
         <p class="derived" id="derived"></p>
-        <p class="unknown-note" id="heightNote" hidden>Kineticus will assume a typical Downhill gradient of 26%. Speeds between cameras will be less certain.</p>
-        <div class="nav"><button class="link" type="button" data-unknown="height">I don't know the heights</button><span class="spacer"></span><button class="secondary" type="button" data-go="1">Back</button><button class="primary" type="button" data-go="3">Continue</button></div>
+        <div class="save-course">
+          <label class="field" for="courseName">Save this course for next time</label>
+          <div class="save-row"><input id="courseName" class="text" type="text" placeholder="Course name, for example Kitzbuehel" autocomplete="off"><button id="saveCourse" class="secondary" type="button">Save course</button></div>
+          <p id="saveNote" class="note" role="status"></p>
+        </div>
+        <div class="nav"><span class="spacer"></span><button class="secondary" type="button" data-go="1">Back</button><button class="primary" type="button" data-go="3">Continue</button></div>
       </div>
 
       <div class="screen" data-screen="3" hidden>

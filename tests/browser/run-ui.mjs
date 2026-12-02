@@ -56,7 +56,7 @@ try {
   // one question at a time
   await page.click('.screen[data-screen="1"] [data-go="2"]');
   await page.screenshot({ path: path.join(out, 'height.png'), fullPage: true });
-  if (process.env.ALPINE_UNKNOWN) await page.click('[data-unknown="height"]');
+  if (process.env.ALPINE_UNKNOWN) await page.click('.slider[data-key="finishAlt"] .idk');
   await page.click('.screen[data-screen="2"] [data-go="3"]');
   if (process.env.ALPINE_NOAI) { await page.click('.advanced summary'); await page.uncheck('#useAi'); }
   if (process.env.ALPINE_CAMDIST) { if (!(await page.isVisible('#camDist'))) await page.click('.advanced summary'); await page.fill('#camDist', process.env.ALPINE_CAMDIST); }
