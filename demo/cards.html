@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kineticus cards</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
+<style>
+  /* Seven 1080x1350 carousel cards and one 1080x1440 tech card. Copy is exactly as cleaned at
+     aitextclean.com on 2026-12-02. Screenshots are the live product, taken by demo/cards.mjs. */
+  :root{ --night:#070e18; --deep:#0d1726; --snow:#edf1f7; --muted:#97a5b7; --gold:#d0b060; --line:rgba(237,241,247,.12); }
+  @page { size: 1080px 1350px; margin: 0; }
+  @page tall { size: 1080px 1440px; margin: 0; }
+  .card.tech { page: tall; }
+  @media print { .card::after { display: none; } }
+  html,body{margin:0;background:#222;font-family:"Archivo",system-ui,sans-serif;color:var(--snow)}
+  .card{position:relative;width:1080px;height:1350px;overflow:hidden;break-after:page;
+    background:radial-gradient(820px 560px at 92% -8%, rgba(208,176,96,.11), transparent 64%),
+               radial-gradient(900px 700px at -6% 106%, rgba(94,156,243,.13), transparent 60%),
+               linear-gradient(170deg,#0d1726 0%,#08121f 55%,#050b14 100%)}
+  .card::after{content:"";position:absolute;inset:0;opacity:.045;mix-blend-mode:screen;pointer-events:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='220' height='220' filter='url(%23n)'/></svg>")}
+  .brandline{position:absolute;left:84px;top:74px;display:flex;align-items:center;gap:14px}
+  .brandline img{width:44px;height:44px}
+  .brandline span{font-weight:650;font-stretch:118%;font-size:24px;color:var(--gold);letter-spacing:-.005em}
+  .count{position:absolute;right:84px;top:84px;font-size:20px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .copy{position:absolute;left:84px;right:84px;top:196px}
+  h2{margin:0;font-weight:600;font-stretch:106%;font-size:68px;line-height:1.06;letter-spacing:-.018em;max-width:900px;text-wrap:balance}
+  .copy p{margin:28px 0 0;font-size:29px;line-height:1.42;color:var(--muted);max-width:860px;font-weight:350}
+  .shot{position:absolute;left:84px;right:84px;border-radius:18px;overflow:hidden;
+    box-shadow:0 40px 120px rgba(0,0,0,.6),0 0 0 1px rgba(208,176,96,.28);background:var(--deep)}
+  .shot .bar{height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line)}
+  .shot .bar i{width:10px;height:10px;border-radius:50%;background:#2a3a50}
+  .shot img{display:block;width:100%}
+  .tag{position:absolute;left:84px;bottom:70px;font-size:22px;color:var(--muted);font-stretch:110%;letter-spacing:.03em}
+  /* cover and closing card */
+  .center{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+  .center img.mark{width:168px;height:168px;display:block;margin:0 auto 40px}
+  .center .word{font-weight:650;font-stretch:118%;font-size:112px;color:var(--gold);line-height:1;letter-spacing:-.01em}
+  .center p{margin:34px 0 0;font-size:40px;color:var(--snow);font-weight:400}
+  .center .pill{display:inline-block;margin-top:56px;padding:14px 28px;border:1px solid rgba(208,176,96,.5);border-radius:999px;font-size:24px;color:var(--gold);font-stretch:110%}
+  .center h2{max-width:none}
+  .center .cf{height:50px;margin:48px auto 0;display:block;padding:18px 30px;background:#fff;border-radius:16px}
+  .center .sub{font-size:29px;color:var(--muted);max-width:820px;margin:28px auto 0;line-height:1.42;font-weight:350}
+
+  /* the 3:4 tech card */
+  .tech{height:1440px;padding:0}
+  .tech .head{position:absolute;left:80px;right:80px;top:70px}
+  .tech .head .row{display:flex;align-items:center;gap:16px}
+  .tech .head img{width:52px;height:52px}
+  .tech .head .word{font-weight:650;font-stretch:118%;font-size:28px;color:var(--gold)}
+  .tech h2{font-size:60px;margin-top:38px}
+  .tech .head p{margin:14px 0 0;font-size:25px;color:var(--muted);font-weight:350}
+  .tech ol{position:absolute;left:80px;right:80px;top:300px;margin:0;padding:0;list-style:none;counter-reset:s}
+  .tech li{counter-increment:s;display:grid;grid-template-columns:54px 1fr;padding:12px 0;border-top:1px solid var(--line)}
+  .tech li::before{content:counter(s, decimal-leading-zero);color:var(--gold);font-weight:600;font-size:19px;font-variant-numeric:tabular-nums;padding-top:3px}
+  .tech li strong{display:block;font-weight:600;font-stretch:104%;font-size:24px;line-height:1.25}
+  .tech li span{display:block;margin-top:4px;font-size:18.5px;line-height:1.4;color:var(--muted);font-weight:350}
+  .tech .foot{position:absolute;left:80px;right:80px;bottom:56px;display:flex;justify-content:space-between;font-size:19px;color:var(--muted);font-stretch:110%;letter-spacing:.03em}
+</style>
+</head>
+<body>
+
+<section class="card" data-name="carousel-01">
+  <div class="center"><div>
+    <img class="mark" src="../site/brand/kineticus-mark.svg" alt="">
+    <div class="word">Kineticus</div>
+    <p>AI telemetry for alpine racing.</p>
+    <div class="pill">Free in your browser</div>
+  </div></div>
+</section>
+
+<section class="card" data-name="carousel-02">
+  <div class="brandline"><img src="../site/brand/kineticus-mark.svg" alt=""><span>Kineticus</span></div><div class="count">2 / 7</div>
+  <div class="copy"><h2>Race video in. Speed, line and gap out.</h2>
+    <p>Drop in the clips from your course cameras. Kineticus turns them into speed, distance and time gaps for every racer.</p></div>
+  <div class="shot" style="top:640px"><div class="bar"><i></i><i></i><i></i></div><img src="shots/results.png" alt=""></div>
+</section>
+
+<section class="card" data-name="carousel-03">
+  <div class="brandline"><img src="../site/brand/kineticus-mark.svg" alt=""><span>Kineticus</span></div><div class="count">3 / 7</div>
+  <div class="copy"><h2>AI finds the racer and never lets go.</h2>
+    <p>An AI vision model spots the racer, then a hundred tracked points follow them on every frame, bridging trees and nets.</p></div>
+  <div class="shot" style="top:640px"><div class="bar"><i></i><i></i><i></i></div><img src="shots/racer.png" alt=""></div>
+</section>
+
+<section class="card" data-name="carousel-04">
+  <div class="brandline"><img src="../site/brand/kineticus-mark.svg" alt=""><span>Kineticus</span></div><div class="count">4 / 7</div>
+  <div class="copy"><h2>See where the race was won.</h2>
+    <p>Racers are compared at the same point on the course, and the sections where time changed hands are explained in plain sentences.</p></div>
+  <div class="shot" style="top:640px"><div class="bar"><i></i><i></i><i></i></div><img src="shots/won.png" alt=""></div>
+</section>
+
+<section class="card" data-name="carousel-05">
+  <div class="brandline"><img src="../site/brand/kineticus-mark.svg" alt=""><span>Kineticus</span></div><div class="count">5 / 7</div>
+  <div class="copy"><h2>Every stat, one tap.</h2>
+    <p>Top speed, g-forces, splits and sections for every run, and tracking quality for every clip.</p></div>
+  <div class="shot" style="top:600px"><div class="bar"><i></i><i></i><i></i></div><img src="shots/stats.png" alt=""></div>
+</section>
+
+<section class="card" data-name="carousel-06">
+  <div class="brandline"><img src="../site/brand/kineticus-mark.svg" alt=""><span>Kineticus</span></div><div class="count">6 / 7</div>
+  <div class="copy"><h2>Built for coaches, not engineers.</h2>
+    <p>Saved courses, a ready demo race and an "I don't know" for any number you lack. No install, no account.</p></div>
+  <div class="shot" style="top:640px"><div class="bar"><i></i><i></i><i></i></div><img src="shots/setup.png" alt=""></div>
+</section>
+
+<section class="card" data-name="carousel-07">
+  <div class="center"><div>
+    <h2>Runs on Cloudflare.</h2>
+    <div class="sub">Served from Cloudflare's network, with the AI routed through a Cloudflare Worker. Your videos stay on your computer.</div>
+    <img class="cf" src="../site/brand/cloudflare-logo.png" alt="">
+    <div class="pill">alpine-race-telemetry.pages.dev</div>
+  </div></div>
+</section>
+
+<section class="card tech" data-name="tech-card-3x4">
+  <div class="head">
+    <div class="row"><img src="../site/brand/kineticus-mark.svg" alt=""><span class="word">Kineticus</span></div>
+    <h2>How Kineticus works</h2>
+    <p>From race video to speed, line and gap, right in the browser.</p>
+  </div>
+  <ol>
+    <li><div><strong>Reads the race clock</strong><span>Decodes the timecode in each video's audio to the millisecond, so every camera shares one clock.</span></div></li>
+    <li><div><strong>Measures how each camera moves</strong><span>Tracks about 150 scenery points per frame, and 1,000 trial fits settle pan, tilt, roll and zoom.</span></div></li>
+    <li><div><strong>Finds the racer with AI</strong><span>A vision model marks the racer in eight still frames per clip, then takes a second look wherever the racer slipped away.</span></div></li>
+    <li><div><strong>Follows the racer on every frame</strong><span>A hundred points on the racer are tracked forward and back and cross-checked. Anything moving with the background is rejected.</span></div></li>
+    <li><div><strong>Fills in what the cameras missed</strong><span>Smooth curves bridge trees and nets, and a position is worked out for every screen refresh, up to 120 a second.</span></div></li>
+    <li><div><strong>Places every camera on the course</strong><span>A camera turns fastest as the racer passes closest. A gravity and drag model places those spots, solved across all racers at once.</span></div></li>
+    <li><div><strong>Turns time into speed and distance</strong><span>A smooth distance curve runs through each racer's camera passages, and speed is its slope. Racers are compared at the same point on the course.</span></div></li>
+    <li><div><strong>Explains where the race was won</strong><span>The sections where time changed hands are ranked, with the speed difference behind each one.</span></div></li>
+    <li><div><strong>Shows every stat in one tap</strong><span>Top speed, g-forces, splits and sections for each run, plus tracking quality and AI sightings for each clip.</span></div></li>
+    <li><div><strong>Runs on Cloudflare</strong><span>The site is served by Cloudflare Pages, and AI requests pass through a Cloudflare Worker with a spending guard in KV. Videos stay on your computer.</span></div></li>
+  </ol>
+  <div class="foot"><span>alpine-race-telemetry.pages.dev</span><span>Made by Knight AI+AV</span></div>
+</section>
+
+</body>
+</html>

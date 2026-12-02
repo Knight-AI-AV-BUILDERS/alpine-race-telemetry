@@ -99,6 +99,23 @@ try {
   await page.locator('.pair').screenshot({ path: path.join(out, 'trail.png') });
   await page.locator('.results').screenshot({ path: path.join(out, 'results.png') });
   await page.locator('.pair').screenshot({ path: path.join(out, 'side-by-side.png') });
+  // the Stats toggle: whole run for each racer, then the clip on screen
+  await page.click('#statsToggle');
+  await page.waitForTimeout(400);
+  const tiles = () => page.$$eval('#statGrid .stat', (els) => els.map((e) => [...e.children].map((c) => c.textContent).join(' | ')));
+  report.statsRunA = await tiles();
+  report.statsSplits = await page.$$eval('.split-table tbody tr', (rs) => rs.map((r) => r.textContent.trim().replace(/\s+/g, ' ')));
+  await page.locator('#stats').screenshot({ path: path.join(out, 'stats-run.png') });
+  await page.click('#statsWho button.b');
+  await page.waitForTimeout(300);
+  report.statsRunB = await tiles();
+  await page.click('#statsWho button.a');
+  await page.click('#statsScope [data-scope="clip"]');
+  await page.waitForTimeout(300);
+  report.statsClip = await tiles();
+  report.statsNote = await page.textContent('#statsNote');
+  await page.locator('#stats').screenshot({ path: path.join(out, 'stats-clip.png') });
+  await page.click('#statsScope [data-scope="run"]');
   await page.screenshot({ path: path.join(out, 'results-light.png'), fullPage: true });
   await page.click('#themeToggle');
   await page.waitForTimeout(400);

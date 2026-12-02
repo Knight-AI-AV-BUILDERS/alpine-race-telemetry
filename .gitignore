@@ -24,3 +24,5 @@ demo/out/
 demo/.profile/
 site/demo-clips/*.mp4
 site/explainer/*.mp4
+demo/.profile-keynote/
+demo/shots/

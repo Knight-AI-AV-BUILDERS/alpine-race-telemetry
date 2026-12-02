@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kineticus keynote stage</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
+<style>
+  /* Keynote stage: the app in a framed window on Kineticus night, with full-screen title cards between
+     chapters. Tokens are the site's own (night #070e18, Knight gold #d0b060, Archivo). */
+  :root{
+    --night:#070e18; --deep:#0d1726; --snow:#edf1f7; --muted:#8e9cae; --gold:#d0b060;
+    --stage:radial-gradient(1200px 760px at 82% 0%, rgba(208,176,96,.16), transparent 64%),
+            radial-gradient(1100px 800px at 8% 108%, rgba(94,156,243,.12), transparent 60%),
+            linear-gradient(165deg,#0d1726 0%,#081220 52%,#050b14 100%);
+  }
+  html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--night);font-family:"Archivo",system-ui,sans-serif;color:var(--snow)}
+  .bg,.card{position:absolute;inset:0;background:var(--stage)}
+  .bg::after,.card::after{content:"";position:absolute;inset:0;opacity:.045;mix-blend-mode:screen;pointer-events:none;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='220' height='220' filter='url(%23n)'/></svg>")}
+  .win{position:absolute;left:240px;top:110px;width:1440px;height:860px;border-radius:18px;overflow:hidden;background:#f3f5f8;
+    box-shadow:0 60px 160px rgba(0,0,0,.65),0 12px 34px rgba(0,0,0,.45),0 0 0 1px rgba(208,176,96,.22);
+    transform-origin:0 0;transition:transform .9s cubic-bezier(.4,0,.2,1), opacity .9s ease;
+    opacity:0;transform:translateY(60px) scale(.97)}
+  .win.up{opacity:1;transform:none}
+  .bar{height:44px;background:var(--deep);display:flex;align-items:center;padding:0 16px;gap:9px;border-bottom:1px solid rgba(255,255,255,.06)}
+  .dot{width:12px;height:12px;border-radius:50%;background:#2a3a50}
+  .url{margin:0 auto;font:500 13px "Archivo",sans-serif;font-stretch:110%;color:var(--muted);background:var(--night);border-radius:8px;padding:6px 16px;letter-spacing:.02em}
+  .spacer{width:54px}
+  iframe{display:block;width:1440px;height:816px;border:0;background:#f3f5f8}
+
+  /* title cards */
+  .card{z-index:40;display:grid;place-items:center;opacity:0;pointer-events:none;transition:opacity .7s ease}
+  .card.on{opacity:1}
+  .card .inner{text-align:center;transform:translateY(18px);filter:blur(6px);transition:transform 1s cubic-bezier(.2,.7,.1,1),filter .9s ease}
+  .card.on .inner{transform:none;filter:none}
+  .card img.mark{width:132px;height:132px;display:block;margin:0 auto 34px}
+  .card .word{font-weight:650;font-stretch:118%;font-size:96px;letter-spacing:-.01em;color:var(--gold);line-height:1}
+  .card h1{margin:0 auto;font-weight:600;font-stretch:108%;font-size:80px;line-height:1.1;letter-spacing:-.015em;max-width:1640px;text-wrap:balance}
+  .card p{margin:30px 0 0;font-weight:350;font-size:34px;color:var(--muted);letter-spacing:.005em}
+  .card .rule{width:72px;height:3px;background:var(--gold);margin:0 auto 46px;border-radius:2px}
+  .card .small{margin-top:54px;font-size:22px;color:var(--muted);font-stretch:112%;letter-spacing:.04em}
+  .card .cf{height:40px;margin:46px auto 0;display:block;padding:16px 26px;background:#fff;border-radius:14px}
+
+  #cursor{position:absolute;left:0;top:0;width:30px;height:36px;pointer-events:none;z-index:30;
+    transform:translate(956px,538px);transition:transform .7s cubic-bezier(.3,0,.12,1);filter:drop-shadow(0 5px 9px rgba(0,0,0,.45));opacity:0}
+  #cursor.on{opacity:1}
+  .ripple{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid var(--gold);pointer-events:none;z-index:29;animation:rip .6s ease-out forwards}
+  @keyframes rip{from{transform:scale(.35);opacity:.95}to{transform:scale(3.4);opacity:0}}
+</style>
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="win" id="win">
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">alpine-race-telemetry.pages.dev</span><span class="spacer"></span></div>
+    <iframe id="app" allow="autoplay; clipboard-write"></iframe>
+  </div>
+  <svg id="cursor" viewBox="0 0 30 36" aria-hidden="true">
+    <path d="M4 2 L4 27 L10.2 21.4 L14.6 31.5 L19.2 29.4 L14.9 19.6 L23 19.6 Z" fill="#fff" stroke="#070e18" stroke-width="1.8" stroke-linejoin="round"/>
+  </svg>
+  <div class="card" id="card"><div class="inner" id="cardInner"></div></div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const win = $("win"), cur = $("cursor"), card = $("card"), inner = $("cardInner");
+    const L = 240, T = 110, W = 1440, H = 860, VW = 1920, VH = 1080;
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    window.demo = {
+      load(src) { $("app").src = src; },
+      rise() { win.classList.add("up"); cur.classList.add("on"); },
+      // a full-screen title card: { brand, title, line, small, cloudflare }
+      card(c) {
+        inner.innerHTML =
+          (c.brand ? `<img class="mark" src="/site/brand/kineticus-mark.svg" alt=""><div class="word">Kineticus</div>` : `<div class="rule"></div>`) +
+          (c.title ? `<h1>${esc(c.title)}</h1>` : "") +
+          (c.line ? `<p>${esc(c.line)}</p>` : "") +
+          (c.cloudflare ? `<img class="cf" src="/site/brand/cloudflare-logo.png" alt="">` : "") +
+          (c.small ? `<div class="small">${esc(c.small)}</div>` : "");
+        card.classList.remove("on"); void card.offsetWidth; card.classList.add("on");
+      },
+      cardOff() { card.classList.remove("on"); },
+      moveTo(x, y, ms) {
+        cur.style.transitionDuration = (ms || 700) + "ms";
+        cur.style.transform = `translate(${x - 4}px, ${y - 2}px)`;
+      },
+      click(x, y) {
+        const r = document.createElement("div");
+        r.className = "ripple"; r.style.left = x + "px"; r.style.top = y + "px";
+        document.body.appendChild(r); setTimeout(() => r.remove(), 750);
+        cur.style.transitionDuration = "90ms";
+        cur.style.transform += " scale(.86)";
+        setTimeout(() => { cur.style.transform = cur.style.transform.replace(" scale(.86)", ""); }, 110);
+      },
+      // keep the stage point (px,py) where it is on screen while the window scales by s
+      zoom(px, py, s, ms) {
+        win.style.transitionDuration = (ms || 900) + "ms";
+        if (!s || s === 1) { win.style.transform = "none"; return; }
+        const fx = px - L, fy = py - T;
+        let tx = fx * (1 - s), ty = fy * (1 - s);
+        tx = Math.min(tx, -L); tx = Math.max(tx, VW - L - W * s);
+        ty = Math.min(ty, -T); ty = Math.max(ty, VH - T - H * s);
+        win.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+      },
+    };
+  </script>
+</body>
+</html>

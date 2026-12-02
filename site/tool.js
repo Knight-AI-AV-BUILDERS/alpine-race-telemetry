@@ -4,6 +4,7 @@ import { resultsCsv } from './lib/results.js';
 import { compare, coachingSummary, timeAtDistance } from './lib/summary.js';
 import { parseGpsCsv, detectClockOffset, scoreAgainstGps } from './lib/gps.js';
 import { trackClip } from './lib/track.js';
+import { runStats, clipStats, splits } from './lib/stats.js';
 import { prepareTrail, drawTrail, contentRect, videoClock } from './lib/trail.js';
 
 const $ = (id) => document.getElementById(id);
@@ -398,6 +399,7 @@ function refresh() {
   chips($('athA'), codes, A, (c) => { A = c; if (B === A) B = codes.find((x) => x !== A) || A; refresh(); });
   chips($('athB'), codes, B, (c) => { B = c; if (A === B) A = codes.find((x) => x !== B) || B; refresh(); });
   rows = compare(result.athletes[A], result.athletes[B], result.course.length);
+  gapRows.clear();
   const edges = [0, ...result.points.slice(1, -1), result.course.length];
   $('summary').replaceChildren(...coachingSummary(A, B, rows, edges).map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   const a = result.athletes[A], first = a.passages.slice(1, -1).find(Number.isFinite);
@@ -455,7 +457,85 @@ function update(dHint = null, uHint = null) {
   // where B is at the same race time as A: the gap shown as a distance on the course
   drawStrip(d, b.distance(b.start + (uA - a.start)));
   drawChart(d);
+  renderStats();
 }
+
+// ---------- stats: everything Kineticus derives for one racer's run, or the clip on screen ----------
+let statsOn = false, statsWho = 'A', statsScope = 'run', statsKey = '';
+const gapRows = new Map();
+function renderStats(force = false) {
+  if (!statsOn || !result) return;
+  const code = statsWho === 'B' ? B : A, other = statsWho === 'B' ? A : B;
+  const clip = statsWho === 'B' ? activeB : activeA;
+  const tracking = Boolean(clip && clip.trackJob && clip.track === undefined);
+  const key = [code, other, statsScope, clip ? clip.file.name : '', clip && clip.track ? 'tracked' : '', tracking].join('|');
+  if (!force && key === statsKey) return;
+  statsKey = key;
+  const seg = (b, on) => b.setAttribute('aria-checked', String(on));
+  const who = A === B ? [['A', A]] : [['A', A], ['B', B]];
+  $('statsWho').replaceChildren(...who.map(([w, c]) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: c, className: w === 'A' ? 'a' : 'b' });
+    b.setAttribute('role', 'radio'); seg(b, w === statsWho);
+    b.addEventListener('click', () => { statsWho = w; renderStats(true); });
+    return b;
+  }));
+  $('statsScope').querySelectorAll('button').forEach((b) => seg(b, b.dataset.scope === statsScope));
+  const a = result.athletes[code], L = result.course.length;
+  const geo = { points: result.points, pointPos: result.pointPos };
+  const notes = [];
+  let list = [];
+  if (statsScope === 'run') {
+    let gaps = null;
+    if (other && other !== code) {
+      const k = `${code}>${other}`;
+      if (!gapRows.has(k)) gapRows.set(k, compare(a, result.athletes[other], L));
+      gaps = gapRows.get(k);
+    }
+    list = runStats(a, { length: L, drop: result.course.startAltitude - result.course.finishAltitude, ...geo, rows: gaps, other: other !== code ? other : '' });
+  } else if (clip) {
+    list = clipStats(a, clip, { utcOf: (m) => utcOf(clip, m), ...geo, tracking });
+  } else notes.push(`No video of ${code} at this point on the course. Scrub or play to a camera to see its clip.`);
+  if (unknown.length) notes.push('Distances are estimates, because the course length was not entered.');
+  if (heightUnknown() && statsScope === 'run') notes.push('Vertical speed assumes a typical Downhill gradient.');
+  $('statsNote').hidden = !notes.length;
+  $('statsNote').textContent = notes.join(' ');
+  $('statGrid').replaceChildren(...list.map((s) => {
+    const el = Object.assign(document.createElement('div'), { className: 'stat' });
+    el.append(
+      Object.assign(document.createElement('span'), { className: 'stat-label', textContent: s.label }),
+      Object.assign(document.createElement('span'), { className: 'stat-value', textContent: s.value }),
+      Object.assign(document.createElement('span'), { className: 'stat-sub', textContent: s.sub || '' }));
+    return el;
+  }));
+  const sp = statsScope === 'run' ? splits(a, geo.points, geo.pointPos) : [];
+  if (!sp.length) { $('statSplits').replaceChildren(); return; }
+  const table = document.createElement('table');
+  table.className = 'split-table';
+  table.innerHTML = '<caption>Splits</caption><thead><tr><th scope="col">Point</th><th scope="col">Distance</th><th scope="col">Time</th><th scope="col">Speed</th></tr></thead>';
+  const body = document.createElement('tbody');
+  for (const r of sp) {
+    const tr = document.createElement('tr');
+    const cells = [r.name, fmtM(r.d), `${r.t.toFixed(2)} s`, `${Math.round(r.v * 3.6)} km/h`];
+    cells.forEach((t, i) => {
+      const c = document.createElement(i ? 'td' : 'th');
+      c.textContent = t; if (!i) c.scope = 'row';
+      tr.append(c);
+    });
+    body.append(tr);
+  }
+  table.append(body);
+  $('statSplits').replaceChildren(table);
+}
+$('statsToggle').addEventListener('click', () => {
+  statsOn = !statsOn;
+  $('statsToggle').setAttribute('aria-expanded', String(statsOn));
+  $('stats').hidden = !statsOn;
+  renderStats(true);
+});
+$('statsScope').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-scope]');
+  if (b) { statsScope = b.dataset.scope; renderStats(true); }
+});
 
 function overlay(canvas, code, a, u, col, clip, video, clock) {
   const w = (canvas.width = canvas.clientWidth * devicePixelRatio), h = (canvas.height = canvas.clientHeight * devicePixelRatio);
