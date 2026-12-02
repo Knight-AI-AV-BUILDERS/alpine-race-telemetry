@@ -11,7 +11,7 @@ const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../s
 const data = process.env.ALPINE_DATA || 'data/organizer';
 const [out, ...names] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.json': 'application/json', '.mp4': 'video/mp4' };
 const aiUrl = process.env.ALPINE_AI_URL || '';
 const srv = http.createServer(async (q, s) => {
   if (q.url === '/api/identify' && q.method === 'POST') {
@@ -43,12 +43,27 @@ try {
   report.howtoShown = await page.isVisible('#howto');
   await page.waitForTimeout(1600);
   await page.screenshot({ path: path.join(out, 'howto.png') });
+  // the three explainer slides, then Get started
+  for (let i = 1; i <= 3; i++) {
+    await page.waitForTimeout(2600);
+    await page.locator('.howto-card').screenshot({ path: path.join(out, `slide${i}.png`) }).catch(() => {});
+    report[`slide${i}Playing`] = await page.evaluate((n) => { const v = document.querySelector(`.slide[data-slide="${n - 1}"] video`); return v ? !v.paused && v.readyState >= 2 : false; }, i);
+    if (i < 3) await page.click('#slideNext');
+  }
   await page.click('#howtoClose').catch(() => {});
   await page.screenshot({ path: path.join(out, 'start.png'), fullPage: true });
+  if (process.env.ALPINE_DEMO) {
+    // the one-click demo from the first screen: no uploads at all
+    report.demoButton = await page.textContent('.screen[data-screen="1"] [data-demo]');
+    await page.screenshot({ path: path.join(out, 'demo-button.png') });
+    await page.click('.screen[data-screen="1"] [data-demo]');
+    await page.waitForFunction(() => /Loading the demo videos/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+    report.demoLoading = await page.textContent('#status');
+  } else {
   // one question at a time
   await page.click('.screen[data-screen="1"] [data-go="2"]');
   await page.screenshot({ path: path.join(out, 'height.png'), fullPage: true });
-  if (process.env.ALPINE_UNKNOWN) await page.click('[data-unknown="height"]');
+  if (process.env.ALPINE_UNKNOWN) await page.click('.slider[data-key="finishAlt"] .idk');
   await page.click('.screen[data-screen="2"] [data-go="3"]');
   if (process.env.ALPINE_NOAI) { await page.click('.advanced summary'); await page.uncheck('#useAi'); }
   if (process.env.ALPINE_CAMDIST) { if (!(await page.isVisible('#camDist'))) await page.click('.advanced summary'); await page.fill('#camDist', process.env.ALPINE_CAMDIST); }
@@ -56,7 +71,8 @@ try {
   if (process.env.ALPINE_GPS) { await page.click('.advanced summary').catch(() => {}); await page.setInputFiles('#gpsFiles', process.env.ALPINE_GPS.split(';').map((n) => path.join(data, n))); }
   report.listed = await page.locator('#matrix .cell[title$=".MP4"], #matrix .cell[title$=".mp4"]').count();
   await page.screenshot({ path: path.join(out, 'videos.png'), fullPage: true });
-  await page.click('#run');
+  }
+  if (!process.env.ALPINE_DEMO) await page.click('#run');
   await page.waitForSelector('#results:not([hidden])', { timeout: 30 * 60 * 1000 });
   report.status = await page.textContent('#status');
   report.summary = await page.locator('#summary li').allTextContents();

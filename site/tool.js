@@ -12,7 +12,8 @@ const gps = {};     // code -> parsed GPS (optional)
 let result = null, rows = [], A = null, B = null, playing = false, activeA = null, activeB = null;
 let here = { d: 0, uA: NaN };   // current course point when racer A has no footage there
 const clockA = videoClock($('vidA')), clockB = videoClock($('vidB'));
-const unknown = { length: false, height: false };
+const unknown = { length: false, startAlt: false, finishAlt: false };
+const heightUnknown = () => unknown.startAlt || unknown.finishAlt;
 const TYPICAL_SPEED = 25;      // m/s (90 km/h), a typical Downhill average, when the length is unknown
 const TYPICAL_GRADIENT = 0.26; // when the heights are unknown (Beaver Creek: 613 m over 2,349 m)
 
@@ -29,6 +30,16 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
   Object.assign(range, { type: 'range', min: el.dataset.min, max: el.dataset.max, step: el.dataset.step, value: el.dataset.value });
   range.setAttribute('aria-label', el.querySelector('label').textContent);
   el.append(box, range);
+  if (el.dataset.idk) {
+    // each value can be skipped on its own; the note says what Kineticus does instead
+    const idk = Object.assign(document.createElement('button'), { type: 'button', className: 'idk', textContent: "I don't know" });
+    idk.setAttribute('aria-pressed', 'false');
+    const note = Object.assign(document.createElement('p'), { className: 'unknown-note', textContent: el.dataset.idk, hidden: true });
+    el.querySelector('label').after(idk);
+    el.after(note);
+    idk.addEventListener('click', () => setUnknown(key, !unknown[key]));
+    el._idk = idk; el._note = note;
+  }
   const paint = () => { const p = ((range.value - range.min) / (range.max - range.min)) * 100; range.style.setProperty('--pct', `${p}%`); };
   const s = { el, num, range, listeners: [], get: () => Number(num.value),
     set(v, quiet = false) { num.value = v; range.value = v; paint(); if (!quiet) s.listeners.forEach((f) => f(Number(v))); },
@@ -40,7 +51,7 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
 }
 const showDerived = () => {
   const L = sliders.length.get(), drop = sliders.startAlt.get() - sliders.finishAlt.get();
-  $('derived').textContent = unknown.height ? '' : drop > 0 && L > 0
+  $('derived').textContent = heightUnknown() ? '' : drop > 0 && L > 0
     ? `${drop.toLocaleString('en-US')} m drop${unknown.length ? '' : `, ${((100 * drop) / L).toFixed(0)}% average gradient`}`
     : 'The start must be higher than the finish.';
 };
@@ -59,17 +70,60 @@ function go(n) {
   if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => go(Number(b.dataset.go)));
-for (const b of document.querySelectorAll('[data-unknown]')) {
-  const which = b.dataset.unknown, label = b.textContent;
-  b.addEventListener('click', () => {
-    unknown[which] = !unknown[which];
-    const keys = which === 'length' ? ['length'] : ['startAlt', 'finishAlt'];
-    keys.forEach((k) => sliders[k].el.classList.toggle('is-unknown', unknown[which]));
-    $(which === 'length' ? 'lengthNote' : 'heightNote').hidden = !unknown[which];
-    b.textContent = unknown[which] ? 'I know it after all' : label;
-    showDerived();
-  });
+function setUnknown(key, on) {
+  unknown[key] = on;
+  const el = sliders[key].el;
+  el.classList.toggle('is-unknown', on);
+  el._idk.setAttribute('aria-pressed', String(on));
+  el._idk.textContent = on ? 'I know it' : "I don't know";
+  el._note.hidden = !on;
+  showDerived();
 }
+
+// ---------- saved courses: Beaver Creek built in, the coach's own kept in this browser ----------
+const BUILT_IN = [{ name: 'Beaver Creek', length: 2349, startAlt: 3459, finishAlt: 2846, builtIn: true }];
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem('kineticus.courses') || '[]'); } catch { return []; } },
+  set(list) { try { localStorage.setItem('kineticus.courses', JSON.stringify(list)); return true; } catch { return false; } },
+};
+function useCourse(c) {
+  for (const k of ['length', 'startAlt', 'finishAlt']) {
+    const v = c[k];
+    if (Number.isFinite(v)) { setUnknown(k, false); sliders[k].set(v); } else setUnknown(k, true);
+  }
+  if (c.cameras) $('camDist').value = c.cameras;
+  drawCourses(c.name);
+}
+function drawCourses(active = null) {
+  const saved = store.get();
+  $('courseChips').replaceChildren(...[...BUILT_IN, ...saved].map((c) => {
+    const wrap = document.createElement('span'); wrap.className = 'course-chip';
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: c.name });
+    b.setAttribute('aria-pressed', String(c.name === active));
+    b.title = [Number.isFinite(c.length) ? `${c.length.toLocaleString('en-US')} m` : null, Number.isFinite(c.startAlt) && Number.isFinite(c.finishAlt) ? `${(c.startAlt - c.finishAlt).toLocaleString('en-US')} m drop` : null].filter(Boolean).join(', ');
+    b.addEventListener('click', () => useCourse(c));
+    wrap.append(b);
+    if (!c.builtIn) {
+      const x = Object.assign(document.createElement('button'), { type: 'button', className: 'remove', textContent: '×' });
+      x.setAttribute('aria-label', `Remove ${c.name}`);
+      x.addEventListener('click', () => { store.set(store.get().filter((s) => s.name !== c.name)); drawCourses(active === c.name ? null : active); });
+      wrap.append(x);
+    }
+    return wrap;
+  }));
+}
+$('saveCourse').addEventListener('click', () => {
+  const name = $('courseName').value.trim().slice(0, 40);
+  if (!name) { $('saveNote').textContent = 'Give the course a name first.'; $('courseName').focus(); return; }
+  const c = { name };
+  for (const k of ['length', 'startAlt', 'finishAlt']) if (!unknown[k]) c[k] = sliders[k].get();
+  if ($('camDist').value.trim()) c.cameras = $('camDist').value.trim();
+  const list = store.get().filter((s) => s.name !== name);
+  list.push(c);
+  $('saveNote').textContent = store.set(list) ? `Saved. ${name} is now under Your courses on the first step.` : 'This browser would not save it. Private windows often block saving.';
+  drawCourses(name);
+});
+drawCourses('Beaver Creek');
 $('backToSetup').addEventListener('click', () => { pause(); $('results').hidden = true; $('onboard').hidden = false; go(3); scrollTo({ top: 0 }); });
 
 // ---------- videos ----------
@@ -119,6 +173,40 @@ const cellState = (c, text, frac = null, cls = null) => {
 };
 
 $('files').addEventListener('change', (e) => addFiles(e.target.files));
+
+// One click: the Beaver Creek course, two racers' videos from this site, then the analysis.
+async function startDemo() {
+  const buttons = document.querySelectorAll('[data-demo]');
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    go(3);
+    const man = await (await fetch('demo-clips/manifest.json', { cache: 'no-cache' })).json();
+    for (const k of ['length', 'startAlt', 'finishAlt']) if (unknown[k]) setUnknown(k, false);
+    drawCourses('Beaver Creek');
+    sliders.length.set(man.course.length); sliders.startAlt.set(man.course.startAlt); sliders.finishAlt.set(man.course.finishAlt);
+    const total = man.files.reduce((a, f) => a + f.bytes, 0);
+    let got = 0;
+    const show = () => { $('status').textContent = `Loading the demo videos: ${Math.round((100 * got) / total)}%`; $('meterFill').style.width = `${Math.round((100 * got) / total)}%`; };
+    show();
+    const files = new Array(man.files.length), queue = man.files.map((f, i) => [f, i]);
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (queue.length) {
+        const [f, i] = queue.shift();
+        const r = await fetch(`demo-clips/${encodeURIComponent(f.name)}`);
+        if (!r.ok) throw new Error(`${f.name}: ${r.status}`);
+        const reader = r.body.getReader(), parts = [];
+        for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; show(); }
+        files[i] = new File(parts, f.name, { type: 'video/mp4' });
+      }
+    }));
+    $('meterFill').style.width = '0';
+    addFiles(files);
+    $('run').click();
+  } catch (err) {
+    $('status').textContent = `The demo could not load: ${err.message}`;
+  } finally { buttons.forEach((b) => { b.disabled = false; }); }
+}
+document.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', startDemo));
 $('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
 $('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
 $('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); addFiles(e.dataTransfer.files); });
@@ -188,14 +276,14 @@ $('run').addEventListener('click', async () => {
     // missing course facts: estimate them, and say so
     const notes = [];
     let L = sliders.length.get();
-    const dropFor = (len) => (unknown.height ? Math.round(TYPICAL_GRADIENT * len) : sliders.startAlt.get() - sliders.finishAlt.get());
+    const dropFor = (len) => (heightUnknown() ? Math.round(TYPICAL_GRADIENT * len) : sliders.startAlt.get() - sliders.finishAlt.get());
     if (unknown.length) {
       const probe = analyse(athletes, { length: 2500, startAltitude: dropFor(2500), finishAltitude: 0 }, { cal });
       const T = median(Object.values(probe.athletes).map((a) => a.finish - a.start));
       L = Number.isFinite(T) && T > 20 ? Math.round((T * TYPICAL_SPEED) / 10) * 10 : 2500;
       notes.push(`Course length estimated at ${L.toLocaleString('en-US')} m from a median run time of ${T.toFixed(1)} s at a typical Downhill average of 90 km/h, so every distance is an estimate.`);
     }
-    if (unknown.height) notes.push(`Vertical drop assumed from a typical Downhill gradient of ${Math.round(TYPICAL_GRADIENT * 100)}%, so speeds between cameras are less certain.`);
+    if (heightUnknown()) notes.push(`Vertical drop assumed from a typical Downhill gradient of ${Math.round(TYPICAL_GRADIENT * 100)}%, so speeds between cameras are less certain.`);
     if (clips.some((c) => c.shaky)) notes.push(`Shaky footage from ${[...new Set(clips.filter((c) => c.shaky).map((c) => `camera ${c.pos}`))].join(', ')}: estimates there are less certain.`);
     const cameraDistances = parseCameraDistances($('camDist').value, L);
     if (Object.keys(cameraDistances).length) notes.push(`Camera distances you entered were used for camera ${Object.keys(cameraDistances).join(', ')}.`);
@@ -378,7 +466,7 @@ function overlay(canvas, code, a, u, col, clip, video, clock) {
   if (!Number.isFinite(v)) return;
   const font = css('--font');
   if (clip && clip.trail && video.readyState >= 2)
-    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${13 * s}px ${font}` } });
+    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${12 * s}px ${font}` } });
   // race clock in the corner: time big, distance small
   const x = 14 * s, y = h - 64 * s, bw = 176 * s, bh = 50 * s;
   g.fillStyle = 'rgba(8,16,28,0.62)';

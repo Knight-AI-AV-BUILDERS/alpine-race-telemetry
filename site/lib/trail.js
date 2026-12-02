@@ -33,9 +33,42 @@ function smoothRuns(vals, sigma) {
   return out;
 }
 
+// Bridge the gaps (the racer behind a tree, a net, a gate) with a smooth curve from the last
+// sighting to the next, in world coordinates, so the line and the marker never vanish mid-run.
+// At the very ends the path carries on along the last motion for a moment and fades, instead of
+// popping in or out. Each sample gets an alpha as its last element.
+export function bridgeGaps(raw, t, { maxGap = 3.5, ext = 0.5 } = {}) {
+  const n = raw.length, out = raw.map((v) => (v ? [...v, 1] : null)), idx = [];
+  raw.forEach((v, i) => { if (v) idx.push(i); });
+  if (idx.length < 2) return out;
+  const vel = (k) => {
+    const i = idx[k], a = idx[Math.max(0, k - 3)], b = idx[Math.min(idx.length - 1, k + 3)], dt = t[b] - t[a];
+    return raw[i].map((_, j) => (dt > 0 ? (raw[b][j] - raw[a][j]) / dt : 0));
+  };
+  for (let k = 0; k + 1 < idx.length; k++) {
+    const a = idx[k], b = idx[k + 1], h = t[b] - t[a];
+    if (b - a <= 1 || !(h > 0) || h > maxGap) continue;
+    const va = vel(k), vb = vel(k + 1);
+    for (let i = a + 1; i < b; i++) {
+      const s = (t[i] - t[a]) / h, s2 = s * s, s3 = s2 * s;
+      const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+      out[i] = [...raw[a].map((pa, j) => h00 * pa + h10 * h * va[j] + h01 * raw[b][j] + h11 * h * vb[j]), 1];
+    }
+  }
+  for (const [k, dir] of [[0, -1], [idx.length - 1, 1]]) {
+    const i0 = idx[k], v0 = vel(k);
+    for (let i = i0 + dir; i >= 0 && i < n && Math.abs(t[i] - t[i0]) <= ext; i += dir) {
+      if (out[i]) break;
+      const dt = t[i] - t[i0];
+      out[i] = [...raw[i0].map((pa, j) => (j < 2 ? pa + v0[j] * dt : pa)), 1 - Math.abs(dt) / ext];
+    }
+  }
+  return out;
+}
+
 // From a track (trackClip result) to what drawing needs: times, frame-to-world transforms, and the
 // athlete's smoothed foot point and box size in world coordinates.
-export function prepareTrail(track, { sigma = 2.5 } = {}) {
+export function prepareTrail(track, { sigma = 3.5 } = {}) {
   const fr = track.frames, n = fr.length, W = new Array(n);
   for (let i = 0; i < n; i++) W[i] = i === 0 ? I : after(W[i - 1], fr[i].M ? invAffine(fr[i].M) : I);
   // W[i] = W[i-1] after inv(M_i): frame i -> frame i-1 -> world (the clip's first tracked frame)
@@ -44,7 +77,8 @@ export function prepareTrail(track, { sigma = 2.5 } = {}) {
     const [x, y, w, h] = f.box, [fx, fy] = applyM(W[i], x + w / 2, y + 0.94 * h);
     return [fx, fy, w * Math.hypot(W[i][0], W[i][3]), h * Math.hypot(W[i][0], W[i][3]), f.c];
   });
-  return { t: fr.map((f) => f.t), W, S: smoothRuns(raw, sigma), aspect: track.aspect || 9 / 16 };
+  const t = fr.map((f) => f.t);
+  return { t, W, S: smoothRuns(bridgeGaps(raw, t), sigma), aspect: track.aspect || 9 / 16 };
 }
 
 // Colour helpers: '#rrggbb' or 'rgb(...)' with an alpha.
@@ -149,13 +183,16 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
     pts.push({ p: s, age: Math.max(0, t - trail.t[k]) });
   }
   if (pts.length < 2 && !head) return null;
+  // fade with the path's own alpha (1 while followed or bridged, falling to 0 past the ends)
+  const ha = Math.max(0, Math.min(1, (head || pts[0].p)[5] ?? 1));
+  if (ha <= 0.01) return null;
   const sp = pts.map((q) => ({ ...q, xy: toScreen(q.p), size: q.p[3] * zoom * rect.w }));
 
   // ribbon, oldest to newest: Catmull-Rom subdivided, then filled as one polygon per pass so the
   // glow has no seams; a gradient along the path fades the tail
   const seq = subdivide(sp.slice().reverse());
   if (seq.length >= 2) {
-    const halfW = (q) => 0.5 * Math.min(14 * scale, Math.max(2.2 * scale, 0.11 * q.size)) * (0.35 + 0.65 * (1 - q.age / tail));
+    const halfW = (q) => 0.5 * Math.min(9 * scale, Math.max(1.8 * scale, 0.075 * q.size)) * (0.3 + 0.7 * (1 - q.age / tail));
     const tailEnd = seq[0].xy, headEnd = seq[seq.length - 1].xy;
     const fade = (a0) => {
       const gr = g.createLinearGradient(tailEnd[0], tailEnd[1], headEnd[0], headEnd[1]);
@@ -165,10 +202,11 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
       return gr;
     };
     g.save();
+    g.globalAlpha = ha;
     if (glow) {
-      g.fillStyle = 'rgba(8,16,26,0.22)'; ribbon(g, seq, (q) => 1.15 * halfW(q), 2.4 * scale); g.fill();
-      g.shadowColor = withAlpha(color, 0.55); g.shadowBlur = 14 * scale;
-      g.fillStyle = fade(0.28); ribbon(g, seq, (q) => 2.6 * halfW(q)); g.fill();
+      g.fillStyle = 'rgba(8,16,26,0.16)'; ribbon(g, seq, (q) => 1.1 * halfW(q), 2 * scale); g.fill();
+      g.shadowColor = withAlpha(color, 0.5); g.shadowBlur = 10 * scale;
+      g.fillStyle = fade(0.22); ribbon(g, seq, (q) => 2.2 * halfW(q)); g.fill();
       g.shadowBlur = 0;
     }
     g.fillStyle = fade(0.95); ribbon(g, seq, halfW); g.fill();
@@ -180,19 +218,20 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
   const [hx, hy] = toScreen(head), bw = head[2] * zoom * rect.w, bh = head[3] * zoom * rect.w;
   // a ring on the snow under the skis: an ellipse reads as lying on the ground
   g.save();
-  g.globalAlpha = 0.9;
-  g.strokeStyle = color; g.lineWidth = 2 * scale;
+  g.globalAlpha = 0.85 * ha;
+  g.strokeStyle = color; g.lineWidth = 1.6 * scale;
   const rx = Math.max(8 * scale, 0.6 * Math.min(bw, 1.1 * bh));
   g.beginPath(); g.ellipse(hx, hy, rx, Math.max(3 * scale, 0.34 * rx), 0, 0, 2 * Math.PI); g.stroke();
-  g.globalAlpha = 0.18; g.fillStyle = color; g.fill();
+  g.globalAlpha = 0.12 * ha; g.fillStyle = color; g.fill();
   g.restore();
   if (label) {
-    const font = label.font || `600 ${13 * scale}px sans-serif`;
+    const font = label.font || `600 ${12 * scale}px sans-serif`;
     g.save();
+    g.globalAlpha = ha;
     g.font = font;
     const tw = g.measureText(label.text).width, pad = 7 * scale, cy = hy - bh - 14 * scale;
     const x0 = Math.min(rect.x + rect.w - tw - 2 * pad - 4 * scale, Math.max(rect.x + 4 * scale, hx - tw / 2 - pad)), y0 = Math.max(rect.y + 4 * scale, cy - 22 * scale);
-    g.fillStyle = 'rgba(12,22,34,0.72)';
+    g.fillStyle = 'rgba(12,22,34,0.62)';
     g.beginPath(); g.roundRect(x0, y0, tw + 2 * pad, 22 * scale, 11 * scale); g.fill();
     g.fillStyle = color; g.beginPath(); g.arc(x0 + 11 * scale, y0 + 11 * scale, 3.5 * scale, 0, 2 * Math.PI); g.fill();
     g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(label.text, x0 + pad + 9 * scale, y0 + 11.5 * scale);

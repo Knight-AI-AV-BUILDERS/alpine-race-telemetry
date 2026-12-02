@@ -1,0 +1,74 @@
+{
+ "name": "Beaver Creek demo (2 racers)",
+ "course": {
+  "length": 2349,
+  "startAlt": 3459,
+  "finishAlt": 2846
+ },
+ "files": [
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS1.mp4",
+   "bytes": 6404669
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS2.mp4",
+   "bytes": 3459941
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS3.mp4",
+   "bytes": 7587707
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS4.mp4",
+   "bytes": 4922074
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS5.mp4",
+   "bytes": 10443699
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS6.mp4",
+   "bytes": 2210152
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS7.mp4",
+   "bytes": 5493076
+  },
+  {
+   "name": "ERIARV_251203_BEAVERCREEK_DH_GJNKJ2_POS8.mp4",
+   "bytes": 9251380
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS1.mp4",
+   "bytes": 7838420
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS2.mp4",
+   "bytes": 4503178
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS3.mp4",
+   "bytes": 5626499
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS4.mp4",
+   "bytes": 5163589
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS5.mp4",
+   "bytes": 8082144
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS6.mp4",
+   "bytes": 1986774
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS7.mp4",
+   "bytes": 3363314
+  },
+  {
+   "name": "RYACOC_251203_BEAVERCREEK_DH_GJNKJ2_POS8.mp4",
+   "bytes": 5694886
+  }
+ ]
+}
