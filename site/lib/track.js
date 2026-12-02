@@ -5,7 +5,8 @@
 import { demux } from './media.js';
 import { panSeries } from './analysis.js';
 
-const SEED_FRACTIONS = [0.04, 0.35, 0.65, 0.95];
+// eight keyframes across the window: the racer is re-found within about half a second of any occlusion
+const SEED_FRACTIONS = [0.03, 0.16, 0.29, 0.42, 0.55, 0.68, 0.81, 0.94];
 export const MIN_AI_CONFIDENCE = 0.6;
 
 // Where in the clip the camera follows the subject: around the fastest pan, while the pan stays
@@ -20,7 +21,7 @@ export function visibleWindow(survey) {
   let a = peak, b = peak;
   while (a > 0 && ps.pan[a - 1] > thr) a--;
   while (b < n - 1 && ps.pan[b + 1] > thr) b++;
-  return { t0: Math.max(ps.t[0], ps.t[a] - 1), t1: Math.min(ps.t[n - 1], ps.t[b] + 1), peak: ps.t[peak] };
+  return { t0: Math.max(ps.t[0], ps.t[a] - 1.5), t1: Math.min(ps.t[n - 1], ps.t[b] + 1.5), peak: ps.t[peak] };
 }
 
 async function toBase64(blob) {
@@ -50,6 +51,26 @@ export function seedsFrom(answer, times) {
     .filter((f) => f.found && f.confidence >= MIN_AI_CONFIDENCE && Number.isInteger(f.index) && f.index >= 0 && f.index < times.length
       && f.w > 0.004 && f.h > 0.004 && f.w < 0.6 && f.h < 0.8 && f.x > -0.1 && f.y > -0.1 && f.x < 1 && f.y < 1)
     .map((f) => ({ t: times[f.index], box: [f.x, f.y, f.w, f.h], c: Math.min(1, f.confidence), src: 'ai' }));
+}
+
+// Times inside the stretches where the racer was not held (after the first sighting), longest
+// stretches first: one near each stretch's start, then one every half second.
+export function gapTimes(frames, { minGap = 0.3, every = 0.5, max = 8 } = {}) {
+  const held = frames.map((f) => Boolean(f.box) && f.src !== 'coast');
+  const first = held.indexOf(true);
+  if (first < 0) return [];
+  const runs = [];
+  for (let i = first; i < frames.length; i++) {
+    if (held[i]) continue;
+    let j = i; while (j + 1 < frames.length && !held[j + 1]) j++;
+    const d = frames[j].t - frames[i].t;
+    if (d >= minGap) runs.push({ a: frames[i].t, b: frames[j].t, d });
+    i = j;
+  }
+  runs.sort((p, q) => q.d - p.d);
+  const out = [];
+  for (const r of runs) for (let t = r.a + 0.15; t <= r.b && out.length < max; t += every) out.push(+t.toFixed(3));
+  return out.sort((p, q) => p - q);
 }
 
 function rpc(worker) {
@@ -94,7 +115,25 @@ export async function trackClip(file, survey, { useAi = true, hint = 'a downhill
         : { used: true, subject: answer.subject, model: answer.model, costUsd: answer.costUsd, found: seeds.length, asked: shots.length };
     }
     status('tracking');
-    const { track } = await call({ cmd: 'track', t0: win.t0, t1: win.t1, seeds, fallbackT: win.peak, width: 640 }, [], onProgress);
+    let { track } = await call({ cmd: 'track', t0: win.t0, t1: win.t1, seeds, fallbackT: win.peak, width: 640 }, [], onProgress);
+    // second look: wherever the racer was not held for a third of a second or more, ask again about
+    // frames inside that stretch, then follow again with the extra anchors. Where the racer is
+    // really hidden (trees, nets) the answer is "not visible" and the drawn path is bridged instead.
+    if (useAi && ai.used) {
+      const times = gapTimes(track.frames, { minGap: 0.3, every: 0.5, max: 8 });
+      if (times.length) {
+        status('ai');
+        const { shots } = await call({ cmd: 'grab', times, width: 640 });
+        const answer = await identify(shots.map((x) => x.jpeg), hint, { endpoint });
+        const more = seedsFrom(answer, shots.map((x) => x.t));
+        if (!answer.fallback) { ai.asked += shots.length; ai.found += more.length; ai.costUsd = (ai.costUsd || 0) + (answer.costUsd || 0); }
+        if (more.length) {
+          seeds = [...seeds, ...more].sort((p, q) => p.t - q.t);
+          status('tracking');
+          ({ track } = await call({ cmd: 'track', t0: win.t0, t1: win.t1, seeds, fallbackT: win.peak, width: 640 }, [], onProgress));
+        }
+      }
+    }
     status('done');
     return { ...track, window: win, seeds, ai };
   } finally { worker.terminate(); }

@@ -411,7 +411,7 @@ function overlay(canvas, code, a, u, col, clip, video, clock) {
   if (!Number.isFinite(v)) return;
   const font = css('--font');
   if (clip && clip.trail && video.readyState >= 2)
-    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${13 * s}px ${font}` } });
+    drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${12 * s}px ${font}` } });
   // race clock in the corner: time big, distance small
   const x = 14 * s, y = h - 64 * s, bw = 176 * s, bh = 50 * s;
   g.fillStyle = 'rgba(8,16,28,0.62)';

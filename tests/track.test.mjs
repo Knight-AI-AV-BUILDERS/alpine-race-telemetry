@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pyramid, cameraMotion } from '../site/lib/flow.js';
 import { makeTracker, motionSeed, medianFlow, iou, centre } from '../site/lib/track-core.js';
+import { bridgeGaps } from '../site/lib/trail.js';
 
 import { seeded, frame, bg, fig, W, H, scenePos } from './track-scene.mjs';
 
@@ -55,4 +56,18 @@ test('without AI the moving figure is found from motion alone', () => {
   assert.ok(s, 'seed found');
   const [cx, cy] = centre(s);
   assert.ok(Math.hypot(cx - (p1.fx + 9), cy - (p1.fy + 13)) < 10, `seed centre off by ${Math.hypot(cx - (p1.fx + 9), cy - (p1.fy + 13)).toFixed(1)} px`);
+});
+
+test('gaps in the path are bridged smoothly and the ends fade instead of popping', () => {
+  const t = Array.from({ length: 60 }, (_, i) => i * 0.02);
+  // a racer moving at constant speed, hidden for frames 20-34 and seen only from frame 5 to 50
+  const raw = t.map((tt, i) => (i < 5 || i > 50 || (i >= 20 && i < 35) ? null : [tt * 10, 2 + tt * 3, 0.05, 0.08, 0.9]));
+  const out = bridgeGaps(raw, t);
+  for (let i = 20; i < 35; i++) {
+    assert.ok(out[i], `frame ${i} bridged`);
+    assert.ok(Math.abs(out[i][0] - t[i] * 10) < 1e-6 && Math.abs(out[i][1] - (2 + t[i] * 3)) < 1e-6, `frame ${i} on the line`);
+  }
+  assert.ok(out[51] && out[51][5] < 1 && out[51][5] > 0, 'fades after the last sighting');
+  assert.ok(out[4] && out[4][5] < 1, 'fades in before the first sighting');
+  assert.equal(out[30][5], 1);
 });

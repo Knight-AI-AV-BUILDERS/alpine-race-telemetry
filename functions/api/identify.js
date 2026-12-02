@@ -20,8 +20,8 @@ const PRICES = {
   'claude-opus-4-8': [5e-6, 25e-6, 6.25e-6, 0.5e-6],
   'claude-opus-5': [5e-6, 25e-6, 6.25e-6, 0.5e-6],
 };
-const MAX_IMAGES = 4, MAX_IMAGE_BYTES = 400_000;
-const WORST_CASE_USD = 0.12;            // 4 images + prompt in, MAX_TOKENS out, priced as Opus
+const MAX_IMAGES = 8, MAX_IMAGE_BYTES = 400_000;
+const WORST_CASE_USD = 0.16;            // 8 images + prompt in, MAX_TOKENS out, priced as Opus
 const PER_IP_PER_DAY = 400, PER_MINUTE_ALL = 60;
 
 const Result = z.object({
@@ -74,7 +74,7 @@ export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Send JSON' }, 400); }
   const images = Array.isArray(body.images) ? body.images.slice(0, MAX_IMAGES) : [];
-  if (!images.length || images.some((im) => typeof im !== 'string' || im.length * 0.75 > MAX_IMAGE_BYTES)) return json({ error: 'Send 1 to 4 JPEG keyframes, base64, each under 400 KB' }, 400);
+  if (!images.length || images.some((im) => typeof im !== 'string' || im.length * 0.75 > MAX_IMAGE_BYTES)) return json({ error: 'Send 1 to 8 JPEG keyframes, base64, each under 400 KB' }, 400);
   const hint = typeof body.hint === 'string' ? body.hint.slice(0, 200) : 'a fast-moving athlete';
 
   const cap = Number(env.CAP_USD || 50);
