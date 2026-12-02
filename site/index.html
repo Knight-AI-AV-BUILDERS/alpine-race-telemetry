@@ -149,6 +149,22 @@
         <ul id="summary"></ul>
       </div>
 
+      <section class="how" aria-labelledby="howTitle">
+        <h2 id="howTitle">How Kineticus works</h2>
+        <p class="lede">Everything below runs each time you analyse a race.</p>
+        <ul class="how-list">
+          <li><strong>Reads the race clock</strong><span>Each video carries the race timecode in its audio. Kineticus decodes it to the millisecond, so every camera shares one clock.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Measures how each camera moves</strong><span>About 150 points of scenery are tracked from frame to frame, and 1,000 trial fits per frame settle the camera's pan, tilt, roll and zoom.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Finds the racer with AI</strong><span>An AI vision model looks at eight still frames from each video and points out the racer, then takes a second look wherever the racer slipped away. The request runs through a Cloudflare Worker, with the budget guarded in Cloudflare KV.</span><em class="cf on">Runs on Cloudflare</em></li>
+          <li><strong>Follows the racer on every frame</strong><span>A hundred points on the racer are tracked forward and back on every frame and checked against each other. Anything that moves with the background, like a gate pole or a fence post, is rejected.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Fills in what the cameras missed</strong><span>Where trees or nets hide the racer, the path is bridged with a smooth curve on the snow. Between the 50 frames a second the cameras recorded, Kineticus works out a position for every refresh of your screen, up to 120 a second, so the line glides instead of stepping.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Places every camera on the course</strong><span>A camera turns fastest as the racer passes closest, and every racer passes that same spot. A gravity and drag model built from the course length and drop places those spots, solved across all racers at once.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Turns time into speed and distance</strong><span>Each racer's distance is a smooth curve through their own camera passages, and speed is its slope. Racers are compared at the same point on the course, never at the same moment.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Explains where the race was won</strong><span>The sections where time changed hands are ranked, with the speed difference behind each one, in plain sentences.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Served from Cloudflare's network</strong><span>The site runs on Cloudflare Pages, close to wherever you open it. Your videos stay on your computer; only a few still frames go to the AI, through Cloudflare.</span><em class="cf on">Runs on Cloudflare</em></li>
+        </ul>
+      </section>
+
       <details class="advanced analysts">
         <summary>For judges and analysts</summary>
         <h3>Results files</h3>
@@ -160,7 +176,7 @@
           <table id="gpsTable"><thead><tr><th>Athlete</th><th>Speed error</th><th>Distance error</th><th>Start error</th></tr></thead><tbody></tbody></table>
         </div>
         <h3>How it is estimated</h3>
-        <p class="note">Each video's audio timecode gives exact times. A camera pans fastest when the racer passes closest to it, and every racer passes that same spot, so each camera gives a shared point on the course. The run start comes from the highest camera, the finish from the lowest. Shared points are placed along the course with a gravity and drag model built from the course length and vertical drop, and each racer's distance is a smooth curve through their own passages. Values far from a passage are interpolated and marked as such. Claude points out the racer in a few still frames; a tracker then follows them frame by frame to draw their line.</p>
+        <p class="note">Each video's audio timecode gives exact times. A camera pans fastest when the racer passes closest to it, and every racer passes that same spot, so each camera gives a shared point on the course. The run start comes from the highest camera, the finish from the lowest. Shared points are placed along the course with a gravity and drag model built from the course length and vertical drop, and each racer's distance is a smooth curve through their own passages. Values far from a passage are interpolated and marked as such. An AI vision model points out the racer in a few still frames; a tracker then follows them frame by frame to draw their line.</p>
         <p id="assumptions" class="note"></p>
       </details>
     </section>
@@ -169,25 +185,48 @@
   <div id="howto" class="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle" hidden>
     <div class="howto-card">
       <h2 id="howtoTitle">How Kineticus works</h2>
-      <svg class="howto-scene" viewBox="0 0 520 220" aria-hidden="true">
-        <defs><linearGradient id="slope" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--scene-snow-top)"/><stop offset="1" stop-color="var(--scene-snow)"/></linearGradient></defs>
-        <rect width="520" height="220" fill="url(#slope)"/>
-        <path d="M0 64 C120 40 260 54 520 30" fill="none" stroke="var(--line)" stroke-width="2"/>
-        <g class="gate"><path d="M132 120v-34" stroke="var(--a)" stroke-width="3"/><path d="M132 86l20 6-20 6z" fill="var(--a)"/></g>
-        <g class="gate"><path d="M330 150v-34" stroke="var(--b)" stroke-width="3"/><path d="M330 116l20 6-20 6z" fill="var(--b)"/></g>
-        <path class="scene-trail-glow" pathLength="100" d="M40 70 C120 80 150 130 230 130 S360 100 400 160 S470 196 500 200"/>
-        <path class="scene-trail" pathLength="100" d="M40 70 C120 80 150 130 230 130 S360 100 400 160 S470 196 500 200"/>
-        <g class="scene-racer">
-          <ellipse cx="0" cy="4" rx="13" ry="4" fill="none" stroke="var(--a)" stroke-width="2"/>
-          <circle cx="0" cy="-6" r="7" fill="var(--a)"/>
-        </g>
-      </svg>
-      <ol class="howto-steps">
-        <li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L36 12" stroke="currentColor" stroke-width="2.2"/><circle cx="14" cy="24.4" r="3.6" fill="var(--a)"/><path d="M4 34h32" stroke="var(--line)" stroke-width="2"/></svg><div><strong>Tell us about the course</strong><span>Length and heights. Skip anything you don't know.</span></div></li>
-        <li><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="9" width="22" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="17" width="22" height="15" rx="3" fill="var(--surface)" stroke="currentColor" stroke-width="2"/><path d="M23 21v7l6-3.5z" fill="var(--a)"/></svg><div><strong>Drop your race videos</strong><span>Claude finds the racer in each one, then Kineticus follows them frame by frame.</span></div></li>
-        <li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M3 28 C12 26 16 18 24 18 S34 12 37 10" fill="none" stroke="var(--a)" stroke-width="2.6"/><path d="M3 34 C12 32 18 26 26 25 S34 20 37 19" fill="none" stroke="var(--b)" stroke-width="2.6"/></svg><div><strong>Watch the race</strong><span>Two racers side by side, their lines drawn on the snow, and where time was won.</span></div></li>
-      </ol>
-      <button id="howtoClose" class="primary" type="button">Get started</button>
+      <div class="slides" aria-live="polite">
+        <figure class="slide" data-slide="0">
+          <div class="slide-media">
+            <video src="explainer/slide1.mp4" muted loop playsinline preload="auto" aria-hidden="true"></video>
+            <svg class="slide-art course-art" viewBox="0 0 800 450" aria-hidden="true">
+              <path class="art-line" pathLength="100" d="M60 392 C240 380 330 330 460 322 S690 296 744 262"/>
+              <g class="art-tick" style="--d:.9s"><circle cx="208" cy="380" r="7"/></g>
+              <g class="art-tick" style="--d:1.3s"><circle cx="460" cy="322" r="7"/></g>
+              <g class="art-tick" style="--d:1.7s"><circle cx="640" cy="290" r="7"/></g>
+              <g class="art-chip" style="--d:2.1s"><rect x="60" y="342" width="150" height="34" rx="17"/><text x="135" y="365">2,349 m</text></g>
+              <g class="art-chip" style="--d:2.5s"><rect x="594" y="216" width="150" height="34" rx="17"/><text x="669" y="239">613 m drop</text></g>
+            </svg>
+          </div>
+          <figcaption><strong>Tell us about the course</strong><span>Length and heights, or skip what you don't know. Save the course for next time.</span></figcaption>
+        </figure>
+        <figure class="slide" data-slide="1" hidden>
+          <div class="slide-media">
+            <video src="explainer/slide2.mp4" muted loop playsinline preload="auto" aria-hidden="true"></video>
+            <svg class="slide-art" viewBox="0 0 800 450" aria-hidden="true">
+              <g class="art-chip" style="--d:.4s"><rect x="24" y="24" width="210" height="34" rx="17"/><text x="129" y="47">AI finds the racer</text></g>
+              <g class="art-chip" style="--d:1.2s"><rect x="24" y="66" width="272" height="34" rx="17"/><text x="160" y="89">100 points, every frame</text></g>
+            </svg>
+          </div>
+          <figcaption><strong>Drop your race videos</strong><span>AI points out the racer, then Kineticus follows them on every frame and paints their line on the snow.</span></figcaption>
+        </figure>
+        <figure class="slide" data-slide="2" hidden>
+          <div class="slide-media">
+            <video src="explainer/slide3.mp4" muted loop playsinline preload="auto" aria-hidden="true"></video>
+            <svg class="slide-art" viewBox="0 0 968 272" aria-hidden="true">
+              <g class="art-chip" style="--d:.5s"><rect x="370" y="220" width="228" height="34" rx="17"/><text x="484" y="243">Same spot, same race</text></g>
+            </svg>
+          </div>
+          <figcaption><strong>Watch the race</strong><span>Two racers side by side at the same spot, the live gap, and where the race was won.</span></figcaption>
+        </figure>
+      </div>
+      <div class="slide-bars" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="slide-nav">
+        <button id="slideBack" class="secondary" type="button">Back</button>
+        <span id="slideCount" class="slide-count">1 of 3</span>
+        <button id="slideNext" class="primary" type="button">Next</button>
+        <button id="howtoClose" class="primary" type="button" hidden>Get started</button>
+      </div>
     </div>
   </div>
 

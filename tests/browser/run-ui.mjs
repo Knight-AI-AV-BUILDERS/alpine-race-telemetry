@@ -43,6 +43,13 @@ try {
   report.howtoShown = await page.isVisible('#howto');
   await page.waitForTimeout(1600);
   await page.screenshot({ path: path.join(out, 'howto.png') });
+  // the three explainer slides, then Get started
+  for (let i = 1; i <= 3; i++) {
+    await page.waitForTimeout(2600);
+    await page.locator('.howto-card').screenshot({ path: path.join(out, `slide${i}.png`) }).catch(() => {});
+    report[`slide${i}Playing`] = await page.evaluate((n) => { const v = document.querySelector(`.slide[data-slide="${n - 1}"] video`); return v ? !v.paused && v.readyState >= 2 : false; }, i);
+    if (i < 3) await page.click('#slideNext');
+  }
   await page.click('#howtoClose').catch(() => {});
   await page.screenshot({ path: path.join(out, 'start.png'), fullPage: true });
   if (process.env.ALPINE_DEMO) {

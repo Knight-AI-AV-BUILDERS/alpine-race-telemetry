@@ -9,3 +9,6 @@ for f in "$SRC"/ERIARV_*_POS*.* "$SRC"/RYACOC_*_POS*.*; do
   "$FFMPEG" -v error -y -i "$f" -map 0:v:0 -map 0:a:0 -vf scale=-2:720:flags=lanczos -c:v libx264 -preset slow -crf 25 \
     -pix_fmt yuv420p -g 50 -keyint_min 50 -c:a copy -movflags +faststart "$OUT/$b.mp4"
 done
+# The three explainer clips (site/explainer/slide1-3.mp4) come from the same footage: slide 1 is the start
+# camera untouched, slides 2-3 are rendered with tests/browser/render-clip.mjs (the real tracker overlay),
+# 800 px or two 480 px halves side by side, 25 fps, CRF 27, no audio.
