@@ -6,6 +6,10 @@ Built for the Cloudflare x U.S. Ski & Snowboard Challenge (Alpine Race Telemetry
 
 Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Function for the AI step).
 
+## Samples
+
+[`samples/`](samples/) holds what Kineticus produced from the Beaver Creek videos: a results file for each of the nine racers with organizer GPS (`<CODE>_results.csv`), and `kineticus-demo.mp4`, a 92-second recording of the tool from first visit to two racers compared with their lines drawn on the snow. The film contains the organizers' footage. `SHA256SUMS.txt` lists the file hashes.
+
 ## Run it on new video
 
 1. Open the site in a current desktop Chrome or Edge (WebCodecs is required).
