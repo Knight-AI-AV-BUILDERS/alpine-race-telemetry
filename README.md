@@ -8,7 +8,7 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 
 ## Samples
 
-[`samples/`](samples/) holds what Kineticus produced from the Beaver Creek videos: a results file for each of the nine racers with organizer GPS (`<CODE>_results.csv`), and `kineticus-demo.mp4`, a 92-second recording of the tool from first visit to two racers compared with their lines drawn on the snow. The film contains the organizers' footage. `SHA256SUMS.txt` lists the file hashes.
+[`samples/`](samples/) holds what Kineticus produced from the Beaver Creek videos: a results file for each of the nine racers with organizer GPS (`<CODE>_results.csv`), and `kineticus-demo.mp4`, a three-minute film of the tool from first visit to two racers compared, with their lines drawn on the snow, every stat for each run and clip, and how Kineticus works. The film contains the organizers' footage. `SHA256SUMS.txt` lists the file hashes.
 
 ## Run it on new video
 
