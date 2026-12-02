@@ -49,12 +49,19 @@ try {
     await page.waitForSelector('#results:not([hidden])', { timeout: 30 * 60 * 1000 });
     await page.waitForFunction(() => document.getElementById('aiFooter').hidden, null, { timeout: 30 * 60 * 1000 });
     console.log('track status:', await page.textContent('#trackStatus'));
+    // as in the film: from 530 m play at half speed on camera 2, then pause with the racers close and the paths drawn
     await page.fill('#at', process.env.ALPINE_AT || '530');
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(2000);
+    await page.click('.rate button[data-rate="0.5"]');
+    await page.click('#play');
+    await page.waitForTimeout(Number(process.env.ALPINE_PLAY_MS || 5800));
+    await page.click('#play');
+    await page.waitForTimeout(1200);
     await page.evaluate(() => scrollTo(0, 0));
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(dir, 'results.png') });
     await page.locator('.pair').screenshot({ path: path.join(dir, 'pair.png') });
+    await page.locator('#vidA').locator('xpath=..').screenshot({ path: path.join(dir, 'racer.png') });
     await page.evaluate(() => { const r = document.getElementById('chart').getBoundingClientRect(); scrollTo(0, scrollY + r.top - 140); });
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(dir, 'won.png') });
