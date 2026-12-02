@@ -3,61 +3,190 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Alpine Race Telemetry</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="model.js" defer></script><script src="app.js" defer></script>
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
+  <title>Kineticus: AI Telemetry</title>
+  <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
+  <link rel="stylesheet" href="tool.css">
+  <script src="theme-init.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js" integrity="sha384-9oK16t6TCKqCB5OpB/LwRkNa48prlRFQPTYw8tb9uj699JvQ1wjxIq7YO8Z4hn3a" crossorigin="anonymous"></script>
+  <script type="module" src="ui.js"></script>
+  <script type="module" src="tool.js"></script>
 </head>
 <body>
-  <header class="mast">
-    <div class="mark" aria-hidden="true"><svg viewBox="0 0 34 34"><path d="M2 26 13 7l6 10 4-7 9 16H2Z M7 21h19" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></div>
-    <div><h1>Alpine Race Telemetry</h1><p>Race footage and section comparison</p></div>
-    <div class="disciplines" aria-label="Simulated discipline"><button id="dh" aria-pressed="true">Downhill</button><button id="sg" aria-pressed="false">Super-G</button></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="mark" viewBox="0 0 64 64">
+      <path d="M6.08 12.59 L7.52 12.43 L8.86 12.38 L10.12 12.43 L11.29 12.56 L12.38 12.79 L13.39 13.09 L14.33 13.47 L15.21 13.92 L16.02 14.43 L16.79 15.00 L17.50 15.62 L18.17 16.30 L18.81 17.04 L19.41 17.82 L19.99 18.65 L20.54 19.53 L21.06 20.44 L21.57 21.40 L22.07 22.39 L22.56 23.42 L23.04 24.48 L23.51 25.56 L23.99 26.67 L24.47 27.79 L24.96 28.94 L25.47 30.10 L25.99 31.26 L26.53 32.44 L27.10 33.62 L27.70 34.79 L28.34 35.97 L29.02 37.14 L29.75 38.30 L30.53 39.44 L31.37 40.57 L32.28 41.67 L33.26 42.74 L34.31 43.78 L35.45 44.77 L36.67 45.71 L37.98 46.60 L39.37 47.41 L40.86 48.16 L42.44 48.83 L44.11 49.41 L45.88 49.90 L47.73 50.29 L49.55 50.58 L50.45 41.42 L48.86 41.37 L47.49 41.26 L46.20 41.08 L44.98 40.84 L43.83 40.54 L42.73 40.19 L41.70 39.77 L40.70 39.31 L39.75 38.78 L38.83 38.21 L37.95 37.58 L37.09 36.89 L36.27 36.16 L35.47 35.37 L34.69 34.55 L33.94 33.68 L33.21 32.77 L32.50 31.82 L31.81 30.85 L31.13 29.85 L30.47 28.83 L29.81 27.80 L29.17 26.76 L28.53 25.71 L27.89 24.65 L27.25 23.61 L26.60 22.57 L25.95 21.54 L25.28 20.53 L24.60 19.54 L23.89 18.59 L23.17 17.66 L22.41 16.77 L21.63 15.93 L20.81 15.13 L19.95 14.39 L19.05 13.70 L18.11 13.08 L17.12 12.54 L16.09 12.06 L15.01 11.67 L13.88 11.37 L12.70 11.15 L11.46 11.02 L10.17 10.98 L8.81 11.03 L7.39 11.17 L5.92 11.41 Z" fill="currentColor"/>
+      <ellipse cx="50" cy="51.4" rx="8" ry="2.6" fill="none" stroke="var(--mark-accent)" stroke-width="1.4" opacity="0.9"/>
+      <circle cx="50" cy="46" r="5.2" fill="var(--mark-accent)"/>
+    </symbol>
+  </svg>
+
+  <!-- first visit: Knight AI+AV, then the challenge, then the tool -->
+  <div id="intro" class="intro" hidden>
+    <div class="intro-card i1"><img src="brand/knight-helm.webp" alt="Knight AI+AV" width="132" height="132"></div>
+    <div class="intro-card i2">
+      <span class="usss">U.S. Ski &amp; Snowboard</span>
+      <span class="times" aria-hidden="true">×</span>
+      <span class="cf-chip"><img src="brand/cloudflare-logo.png" alt="Cloudflare" width="170" height="57"></span>
+    </div>
+    <div class="intro-card i3"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span class="word">Kineticus<small>: AI Telemetry</small></span></div>
+    <button class="intro-skip" type="button">Skip intro</button>
+  </div>
+
+  <header class="top">
+    <a class="brand" href="./" aria-label="Kineticus: AI Telemetry, home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span class="word">Kineticus<small>: AI Telemetry</small></span></a>
+    <nav class="top-actions">
+      <button id="howtoOpen" class="quiet" type="button">How it works</button>
+      <button id="themeToggle" class="icon" type="button" aria-label="Switch to dark mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="sun" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M2 12h2m16 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+      </button>
+    </nav>
   </header>
-  <main class="layout">
-    <section class="instrument" aria-label="Race analysis">
-      <div class="scene" id="scene">
-        <canvas id="film" width="1280" height="720" aria-label="Selected race frame and subject track"></canvas>
-        <div class="frame-top"><span class="signal" id="origin">Simulated scene</span><span class="mono" id="frame">Frame 0000</span></div>
-        <div class="hud">
-          <div><span>Estimated speed</span><strong id="speed">—</strong><small id="speedUnit">km/h</small></div>
-          <div><span>Clip elapsed</span><strong id="elapsed">00.00</strong><small>s</small></div>
-          <div><span>Vs. reference</span><strong id="delta">—</strong><small id="deltaUnit">s</small></div>
-        </div>
+
+  <main>
+    <!-- one question at a time; every answer is optional -->
+    <section id="onboard" class="onboard" aria-label="Set up your race">
+      <ol class="steps" aria-label="Steps">
+        <li data-step="1" aria-current="step"><button type="button" data-go="1">Course</button></li>
+        <li data-step="2"><button type="button" data-go="2">Height</button></li>
+        <li data-step="3"><button type="button" data-go="3">Videos</button></li>
+      </ol>
+
+      <div class="screen" data-screen="1">
+        <h1>How long is the course?</h1>
+        <p class="lede">From the start gate to the finish line. Set for Beaver Creek; change it for your course.</p>
+        <div class="slider" data-key="length" data-min="500" data-max="4500" data-step="1" data-value="2349" data-unit="m"><label for="length">Course length</label></div>
+        <p class="unknown-note" id="lengthNote" hidden>Kineticus will estimate it from the race times, at a typical Downhill average of 90 km/h. Distances will be marked as estimated.</p>
+        <div class="nav"><button class="link" type="button" data-unknown="length">I don't know the length</button><button class="primary" type="button" data-go="2">Continue</button></div>
       </div>
-      <div class="transport" aria-label="Playback and frame controls">
-        <div class="transport-head">
-          <div class="playback"><button id="play" class="play">▶ Play sequence</button><button id="back" class="step" aria-label="Previous frame" title="Previous frame (Left)">‹</button><button id="next" class="step" aria-label="Next frame" title="Next frame (Right)">›</button></div>
-          <label class="select-label">Playback <select id="rate"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></label>
-          <label class="select-label">Frames <select id="mode"><option value="expanded">240-grid preview</option><option value="original">60-grid preview</option></select></label>
-        </div>
-        <div class="scrub" id="scrubWrap"><div class="rail"></div><div class="rail-fill" id="fill"></div><div class="rail-trail" id="trail"></div><input id="scrub" type="range" min="0" max="3600" step="1" value="0" aria-label="Select frame"></div>
-        <div class="time-row mono"><span id="phase" aria-live="polite">Ready to play</span><span id="range">0.00 / 15.00 s</span></div>
+
+      <div class="screen" data-screen="2" hidden>
+        <h1>How high are the start and the finish?</h1>
+        <p class="lede">Height above sea level. The drop tells Kineticus how quickly racers build speed.</p>
+        <div class="slider" data-key="startAlt" data-min="0" data-max="4500" data-step="1" data-value="3459" data-unit="m"><label for="startAlt">Start</label></div>
+        <div class="slider" data-key="finishAlt" data-min="0" data-max="4500" data-step="1" data-value="2846" data-unit="m"><label for="finishAlt">Finish</label></div>
+        <p class="derived" id="derived"></p>
+        <p class="unknown-note" id="heightNote" hidden>Kineticus will assume a typical Downhill gradient of 26%. Speeds between cameras will be less certain.</p>
+        <div class="nav"><button class="link" type="button" data-unknown="height">I don't know the heights</button><span class="spacer"></span><button class="secondary" type="button" data-go="1">Back</button><button class="primary" type="button" data-go="3">Continue</button></div>
       </div>
-      <div class="plots"><svg id="chart" viewBox="0 0 780 154" role="img" aria-label="Speed and reference time difference along the clip"></svg></div>
+
+      <div class="screen" data-screen="3" hidden>
+        <h1>Add your race videos</h1>
+        <p class="lede">One video or a whole race. Name them like <code>ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4</code> so Kineticus knows the racer and the camera.</p>
+        <label class="drop" id="drop">
+          <input id="files" type="file" accept="video/mp4,video/quicktime,.mp4,.MP4,.mov" multiple>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 33v6h32v-6M24 8v23m-9-9 9 9 9-9"/></svg>
+          <strong>Drop videos here or choose files</strong>
+          <span>Steady footage works best: a camera on a tripod, or one held still while it follows the racer.</span>
+        </label>
+        <div id="matrix" class="matrix" hidden></div>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <label class="check"><input id="useAi" type="checkbox" checked> Use Claude to find the racer in each video</label>
+          <p class="note">Your videos stay in this browser. With this on, four still frames from each video go to Claude, through our Cloudflare server, so it can point out the racer. Off, the built-in tracker finds them from motion alone.</p>
+          <label class="drop small">
+            <input id="gpsFiles" type="file" accept=".csv,text/csv" multiple>
+            <span>GPS files for your own racers, to check the clock and the accuracy (optional).</span>
+          </label>
+          <label class="field" for="camDist">Camera distances from the start, if you know them to about 10 m</label>
+          <input id="camDist" class="text" type="text" placeholder="1: 50, 2: 610, 3: 740" autocomplete="off" spellcheck="false">
+          <p class="note">From the course map or a GPS watch, camera number then metres. A wrong distance makes the estimate worse, so leave it empty if unsure.</p>
+          <div class="slider" data-key="offset" data-min="-60" data-max="60" data-step="0.001" data-value="37" data-unit="s"><label for="offset">Timecode minus UTC</label></div>
+          <p class="note">On the Beaver Creek videos the timecode runs 37 s ahead of GPS time. Add GPS files and Kineticus measures it for you.</p>
+        </details>
+        <div class="nav"><button class="secondary" type="button" data-go="2">Back</button><span class="spacer"></span><button id="run" class="primary" type="button" disabled>Analyse the race</button></div>
+        <div class="meter" aria-hidden="true"><div id="meterFill"></div></div>
+        <p id="status" class="status" role="status"></p>
+      </div>
     </section>
-    <aside class="rail-panel" aria-label="Coaching notes and source">
-      <div class="rail-title"><span class="diamond" aria-hidden="true">◆</span><h2 id="runTitle">Downhill / Upper pitch</h2></div>
-      <p id="sourceNote" class="source-note">Simulated footage and values for testing the interface.</p>
-      <section class="readout"><h3>Where time changed</h3><p id="reference"></p><div id="sections"></div><p id="summary" class="summary"></p></section>
-      <section class="readout"><h3>Frame evidence</h3><dl><dt>Subject</dt><dd id="track">—</dd><dt>Speed</dt><dd id="speedEvidence">—</dd><dt>Timing</dt><dd id="timeEvidence">—</dd></dl></section>
-      <section class="readout import"><h3>Analyze an original clip</h3><label class="folder">Open frame bundle<input id="bundle" type="file" webkitdirectory multiple aria-label="Open a local original-frame bundle"></label><p id="loadStatus" role="status">Files stay in this browser.</p>
-        <div id="annotate" hidden>
-          <label class="shot">Shot label <input id="shot" type="text" maxlength="40" placeholder="e.g. Upper pitch, camera 1"></label>
-          <p class="source-note">Pause, name the shot, then click the skier to mark this frame.</p>
-          <div class="edit-buttons"><button id="gap">Mark gap</button><button id="save">Save annotations</button></div>
-          <details class="readout"><summary>Record a comparison landmark</summary>
-            <label class="shot">Landmark <input id="landmark" maxlength="60" placeholder="e.g. Gate crossing"></label>
-            <label class="shot">Reference time from available footage (s) <input id="refSeconds" type="number" min="0" max="120" step="0.001"></label>
-            <label class="shot">Timing uncertainty, if known (s) <input id="matchUncertainty" type="number" min="0" max="5" step="0.001"></label>
-            <label class="shot">Evidence <input id="matchEvidence" maxlength="180" placeholder="Second clip, visible crossing or clock"></label>
-            <div class="edit-buttons"><button id="match">Record match at this frame</button></div>
-          </details>
+
+    <section class="results" id="results" hidden aria-label="Compare two racers">
+      <div class="results-head">
+        <h1>Compare two racers</h1>
+        <button id="backToSetup" class="secondary" type="button">Change course or videos</button>
+      </div>
+      <div class="pickers">
+        <div class="picker a"><span class="dot" aria-hidden="true"></span><div id="athA" class="chips" role="radiogroup" aria-label="First racer"></div></div>
+        <div class="picker b"><span class="dot" aria-hidden="true"></span><div id="athB" class="chips" role="radiogroup" aria-label="Second racer"></div></div>
+      </div>
+
+      <div class="pair">
+        <figure><div class="stage"><video id="vidA" muted playsinline></video><canvas id="ovA"></canvas></div><figcaption id="capA"></figcaption></figure>
+        <figure><div class="stage"><video id="vidB" muted playsinline></video><canvas id="ovB"></canvas></div><figcaption id="capB"></figcaption></figure>
+      </div>
+      <p id="trackStatus" class="note" role="status"></p>
+
+      <div class="transport">
+        <button id="play" class="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+        <div class="course-strip">
+          <svg id="strip" viewBox="0 0 1000 72" aria-hidden="true"></svg>
+          <div class="slider bare" data-key="at" data-min="0" data-max="2349" data-step="1" data-value="0" data-unit="m"><label for="at">Course point</label></div>
         </div>
-      </section>
-    </aside>
+        <div class="rate" role="radiogroup" aria-label="Playback speed">
+          <button type="button" data-rate="0.25">¼×</button><button type="button" data-rate="0.5">½×</button><button type="button" data-rate="1" aria-pressed="true">1×</button>
+        </div>
+      </div>
+
+      <div class="readout">
+        <div class="gapnow"><span id="gapLead"></span><strong id="gapValue">0.00 s</strong><span id="gapWhere"></span></div>
+        <svg id="chart" viewBox="0 0 900 220" role="img" aria-label="Speed of both racers and the time gap along the course"></svg>
+      </div>
+
+      <div class="won">
+        <h2>Where the race was won</h2>
+        <ul id="summary"></ul>
+      </div>
+
+      <details class="advanced analysts">
+        <summary>For judges and analysts</summary>
+        <h3>Results files</h3>
+        <p class="note">One row per 0.1 s: athlete, time_utc, run_elapsed_s, distance_m, speed_kmh, plus confidence, source and the raw timecode.</p>
+        <p id="downloads" class="downloads"></p>
+        <div id="gpsCheck" hidden>
+          <h3>Check against GPS</h3>
+          <p id="gpsClock" class="note"></p>
+          <table id="gpsTable"><thead><tr><th>Athlete</th><th>Speed error</th><th>Distance error</th><th>Start error</th></tr></thead><tbody></tbody></table>
+        </div>
+        <h3>How it is estimated</h3>
+        <p class="note">Each video's audio timecode gives exact times. A camera pans fastest when the racer passes closest to it, and every racer passes that same spot, so each camera gives a shared point on the course. The run start comes from the highest camera, the finish from the lowest. Shared points are placed along the course with a gravity and drag model built from the course length and vertical drop, and each racer's distance is a smooth curve through their own passages. Values far from a passage are interpolated and marked as such. Claude points out the racer in a few still frames; a tracker then follows them frame by frame to draw their line.</p>
+        <p id="assumptions" class="note"></p>
+      </details>
+    </section>
   </main>
-  <footer class="foot"><span>Coaching prototype</span><span>← → step frames <b>·</b> Space play / pause</span></footer>
+
+  <div id="howto" class="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle" hidden>
+    <div class="howto-card">
+      <h2 id="howtoTitle">How Kineticus works</h2>
+      <svg class="howto-scene" viewBox="0 0 520 220" aria-hidden="true">
+        <defs><linearGradient id="slope" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--scene-snow-top)"/><stop offset="1" stop-color="var(--scene-snow)"/></linearGradient></defs>
+        <rect width="520" height="220" fill="url(#slope)"/>
+        <path d="M0 64 C120 40 260 54 520 30" fill="none" stroke="var(--line)" stroke-width="2"/>
+        <g class="gate"><path d="M132 120v-34" stroke="var(--a)" stroke-width="3"/><path d="M132 86l20 6-20 6z" fill="var(--a)"/></g>
+        <g class="gate"><path d="M330 150v-34" stroke="var(--b)" stroke-width="3"/><path d="M330 116l20 6-20 6z" fill="var(--b)"/></g>
+        <path class="scene-trail-glow" pathLength="100" d="M40 70 C120 80 150 130 230 130 S360 100 400 160 S470 196 500 200"/>
+        <path class="scene-trail" pathLength="100" d="M40 70 C120 80 150 130 230 130 S360 100 400 160 S470 196 500 200"/>
+        <g class="scene-racer">
+          <ellipse cx="0" cy="4" rx="13" ry="4" fill="none" stroke="var(--a)" stroke-width="2"/>
+          <circle cx="0" cy="-6" r="7" fill="var(--a)"/>
+        </g>
+      </svg>
+      <ol class="howto-steps">
+        <li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 30 L36 12" stroke="currentColor" stroke-width="2.2"/><circle cx="14" cy="24.4" r="3.6" fill="var(--a)"/><path d="M4 34h32" stroke="var(--line)" stroke-width="2"/></svg><div><strong>Tell us about the course</strong><span>Length and heights. Skip anything you don't know.</span></div></li>
+        <li><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="9" width="22" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="14" y="17" width="22" height="15" rx="3" fill="var(--surface)" stroke="currentColor" stroke-width="2"/><path d="M23 21v7l6-3.5z" fill="var(--a)"/></svg><div><strong>Drop your race videos</strong><span>Claude finds the racer in each one, then Kineticus follows them frame by frame.</span></div></li>
+        <li><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M3 28 C12 26 16 18 24 18 S34 12 37 10" fill="none" stroke="var(--a)" stroke-width="2.6"/><path d="M3 34 C12 32 18 26 26 25 S34 20 37 19" fill="none" stroke="var(--b)" stroke-width="2.6"/></svg><div><strong>Watch the race</strong><span>Two racers side by side, their lines drawn on the snow, and where time was won.</span></div></li>
+      </ol>
+      <button id="howtoClose" class="primary" type="button">Get started</button>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <p>Built for the Cloudflare x U.S. Ski &amp; Snowboard Challenge by Knight AI+AV. A coaching estimate, not official timing.</p>
+    <img src="brand/cloudflare-protected-badge.png" alt="Protected by Cloudflare" width="152" height="53">
+  </footer>
+  <div class="ai-pill" id="aiFooter" hidden><span class="cf-chip"><img src="brand/cloudflare-logo.png" alt="Cloudflare" width="60" height="20"></span><span>Powered by Claude, soon to be Cloudflare</span></div>
 </body>
 </html>

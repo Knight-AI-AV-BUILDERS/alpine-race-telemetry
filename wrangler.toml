@@ -1,0 +1,11 @@
+name = "alpine-race-telemetry"
+pages_build_output_dir = "./site"
+compatibility_date = "2026-11-15"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+CAP_USD = "50"
+
+[[kv_namespaces]]
+binding = "BUDGET"
+id = "669869990ff149c5afc800b1d97391bf"
