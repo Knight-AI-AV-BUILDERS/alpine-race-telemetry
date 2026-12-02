@@ -4,10 +4,12 @@
 // Spending guard, in two layers:
 //  1. Hard: the key belongs to the Anthropic workspace "Kineticus", which has a 50 USD monthly
 //     spend limit enforced by Anthropic. Nothing here can spend past it.
-//  2. Soft: a KV counter reserves the worst-case cost of each call before it is made and settles
-//     the real cost afterwards (errors keep the reservation), plus per-connection and per-minute
-//     ceilings. KV is eventually consistent, so this layer can overshoot slightly under bursts;
-//     layer 1 is the real cap. Over the soft cap the page falls back to its own tracker.
+//  2. Soft, and never in the way. Per-connection and per-minute ceilings live in this isolate's
+//     memory, so they cost no storage operations. The month's spend lives in Workers KV, read
+//     through a 60-second cache and written at most once per 0.50 USD or 5 minutes per isolate.
+//     Every KV call is optional: when KV is slow, out of daily operations or unbound, the AI call
+//     still runs and layer 1 still caps spend. (The first version wrote KV 4 times per call and
+//     used up the free tier's 1,000 daily writes on 2026-12-02.)
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
@@ -22,7 +24,9 @@ const PRICES = {
 };
 const MAX_IMAGES = 8, MAX_IMAGE_BYTES = 400_000;
 const WORST_CASE_USD = 0.16;            // 8 images + prompt in, MAX_TOKENS out, priced as Opus
-const PER_IP_PER_DAY = 400, PER_MINUTE_ALL = 60;
+const PER_IP_PER_DAY = 400, PER_MINUTE_ALL = 60, MAX_TRACKED_CLIENTS = 10_000;
+const FLUSH_USD = 0.5, FLUSH_MS = 5 * 60_000, READ_CACHE_MS = 60_000, KV_BACKOFF_MS = 15 * 60_000;
+const SPEND_TTL_S = 60 * 60 * 24 * 40;
 
 const Result = z.object({
   subject: z.string().describe('Short description of the moving target, e.g. "skier in a red suit"'),
@@ -39,7 +43,85 @@ const Result = z.object({
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const now = () => new Date().toISOString();
-const num = async (kv, key) => Number(await kv.get(key)) || 0;
+const thisMonth = () => now().slice(0, 7);
+
+// ---------- the soft guard: one per isolate ----------
+// Cloudflare reuses an isolate for many requests and may recycle it at any time. Losing one loses
+// at most FLUSH_USD of unwritten spend, which the Anthropic workspace limit still covers.
+export function createGuard({ clock = () => Date.now() } = {}) {
+  const s = {
+    day: '', perClient: new Map(), minute: '', minuteCalls: 0,
+    pending: 0, pendingMonth: '', seen: null,
+    lastFlush: clock(), readDownUntil: 0, writeDownUntil: 0, flushing: null,
+  };
+
+  function addSpend(usd) {
+    const m = thisMonth();
+    if (s.pendingMonth !== m) { s.pendingMonth = m; s.pending = 0; }
+    s.pending += usd;
+  }
+  const unwritten = () => (s.pendingMonth === thisMonth() ? s.pending : 0);
+
+  // The month's recorded spend, from KV at most once a minute; the last known value if KV fails.
+  async function recorded(kv) {
+    const m = thisMonth(), t = clock();
+    if (s.seen && s.seen.month === m && t - s.seen.at < READ_CACHE_MS) return s.seen.usd;
+    if (kv && t >= s.readDownUntil) {
+      try { s.seen = { month: m, usd: Number(await kv.get(`spend:${m}`)) || 0, at: t }; }
+      catch { s.readDownUntil = t + KV_BACKOFF_MS; }
+    }
+    return s.seen && s.seen.month === m ? s.seen.usd : 0;
+  }
+
+  // Ceilings that need no storage. Returns a reason when the call should use the built-in tracker.
+  function admit(client) {
+    const t = now(), d = t.slice(0, 10), m = t.slice(0, 16);
+    if (s.day !== d || s.perClient.size > MAX_TRACKED_CLIENTS) { s.day = d; s.perClient.clear(); }
+    if (s.minute !== m) { s.minute = m; s.minuteCalls = 0; }
+    const calls = s.perClient.get(client) || 0;
+    if (calls >= PER_IP_PER_DAY) return 'Daily AI limit for this connection reached';
+    if (s.minuteCalls >= PER_MINUTE_ALL) return 'AI is busy, using the built-in tracker';
+    s.perClient.set(client, calls + 1);
+    s.minuteCalls += 1;
+    return null;
+  }
+
+  // Write the unwritten spend to KV when it is worth a write; keep it for later if KV refuses.
+  async function flush(kv, { force = false } = {}) {
+    const t = clock();
+    if (!kv || s.flushing || s.pending === 0 || t < s.writeDownUntil) return s.flushing;
+    if (!force && Math.abs(s.pending) < FLUSH_USD && t - s.lastFlush < FLUSH_MS) return null;
+    const m = s.pendingMonth, add = s.pending;
+    s.pending = 0;
+    const write = async () => {
+      try {
+        const key = `spend:${m}`;
+        const next = Math.max(0, (Number(await kv.get(key)) || 0) + add);
+        await kv.put(key, String(next), { expirationTtl: SPEND_TTL_S });
+        s.seen = { month: m, usd: next, at: clock() };
+        s.lastFlush = clock();
+      } catch {
+        if (s.pendingMonth === m) s.pending += add;   // not lost: the next flush tries again
+        s.writeDownUntil = clock() + KV_BACKOFF_MS;
+      }
+    };
+    // .finally runs after this assignment even if KV throws at once, so the lock always clears
+    s.flushing = write().finally(() => { s.flushing = null; });
+    return s.flushing;
+  }
+
+  return { addSpend, unwritten, recorded, admit, flush, state: s };
+}
+
+const guard = createGuard();
+export const _guard = guard;   // for tests
+
+// Run work after the response when the platform allows it; never let it fail the request.
+function later(context, promise) {
+  if (!promise) return;
+  const safe = promise.catch(() => {});
+  try { context.waitUntil(safe); } catch { /* not available: the promise still settles on its own */ }
+}
 
 // IPv6 addresses are bucketed by /64 so one network cannot rotate addresses to dodge the limit.
 function clientBucket(request) {
@@ -64,8 +146,9 @@ function costOf(model, usage) {
     + (usage.cache_creation_input_tokens || 0) * p[2] + (usage.cache_read_input_tokens || 0) * p[3];
 }
 
-export async function onRequestPost({ request, env }) {
-  if (!env.ANTHROPIC_API_KEY || !env.BUDGET) return json({ fallback: true, reason: 'AI tracking is not configured' }, 503);
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  if (!env.ANTHROPIC_API_KEY) return json({ fallback: true, reason: 'AI tracking is not configured' }, 503);
   if (!sameSite(request)) return json({ error: 'This endpoint serves the Kineticus page only' }, 403);
   if (!(request.headers.get('content-type') || '').startsWith('application/json')) return json({ error: 'Send JSON' }, 415);
   const bucket = clientBucket(request);
@@ -77,25 +160,14 @@ export async function onRequestPost({ request, env }) {
   if (!images.length || images.some((im) => typeof im !== 'string' || im.length * 0.75 > MAX_IMAGE_BYTES)) return json({ error: 'Send 1 to 8 JPEG keyframes, base64, each under 400 KB' }, 400);
   const hint = typeof body.hint === 'string' ? body.hint.slice(0, 200) : 'a fast-moving athlete';
 
+  const kv = env.BUDGET || null;
   const cap = Number(env.CAP_USD || 50);
-  const spentKey = `spend:${now().slice(0, 7)}`, ipKey = `ip:${now().slice(0, 10)}:${bucket}`, minuteKey = `min:${now().slice(0, 16)}`;
-  const [spent, calls, minute] = await Promise.all([num(env.BUDGET, spentKey), num(env.BUDGET, ipKey), num(env.BUDGET, minuteKey)]);
-  if (spent + WORST_CASE_USD > cap) return json({ fallback: true, reason: 'Monthly AI budget reached' }, 429);
-  if (calls >= PER_IP_PER_DAY) return json({ fallback: true, reason: 'Daily AI limit for this connection reached' }, 429);
-  if (minute >= PER_MINUTE_ALL) return json({ fallback: true, reason: 'AI is busy, using the built-in tracker' }, 429);
+  if ((await guard.recorded(kv)) + guard.unwritten() + WORST_CASE_USD > cap) return json({ fallback: true, reason: 'Monthly AI budget reached' }, 429);
+  const limited = guard.admit(bucket);
+  if (limited) return json({ fallback: true, reason: limited }, 429);
 
-  // reserve before calling, so failures and parallel calls are still counted
-  await Promise.all([
-    env.BUDGET.put(spentKey, String(spent + WORST_CASE_USD), { expirationTtl: 60 * 60 * 24 * 40 }),
-    env.BUDGET.put(ipKey, String(calls + 1), { expirationTtl: 60 * 60 * 26 }),
-    env.BUDGET.put(minuteKey, String(minute + 1), { expirationTtl: 120 }),
-  ]);
-  const settle = async (actual) => {
-    if (actual === null || !(actual < WORST_CASE_USD)) return;            // unknown model or pricier: keep the reservation
-    const current = await num(env.BUDGET, spentKey);
-    await env.BUDGET.put(spentKey, String(Math.max(0, current - WORST_CASE_USD + actual)), { expirationTtl: 60 * 60 * 24 * 40 });
-  };
-
+  // reserve the worst case in memory first, so parallel calls in this isolate see it at once
+  guard.addSpend(WORST_CASE_USD);
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   try {
     const response = await client.beta.messages.parse({
@@ -111,11 +183,13 @@ export async function onRequestPost({ request, env }) {
       ] }],
     });
     const cost = costOf(response.model, response.usage);
-    await settle(cost);
+    if (cost !== null && cost < WORST_CASE_USD) guard.addSpend(cost - WORST_CASE_USD);   // settle; unknown or pricier keeps the reservation
+    later(context, guard.flush(kv));
     if (response.stop_reason === 'refusal' || !response.parsed_output) return json({ fallback: true, reason: 'AI could not identify the subject' });
     return json({ ...response.parsed_output, model: response.model, costUsd: cost === null ? null : Number(cost.toFixed(5)) });
   } catch (err) {
-    // the reservation stays recorded: an error that may have been billed still counts
+    // the reservation stays: an error that may have been billed still counts
+    later(context, guard.flush(kv));
     if (err instanceof Anthropic.RateLimitError) return json({ fallback: true, reason: 'AI is busy, using the built-in tracker' }, 429);
     if (err instanceof Anthropic.AuthenticationError) return json({ fallback: true, reason: 'AI tracking is not configured' }, 503);
     if (err instanceof Anthropic.APIError) return json({ fallback: true, reason: `AI error ${err.status}` }, 502);
@@ -125,6 +199,6 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestGet({ env }) {
   const cap = Number(env.CAP_USD || 50);
-  const spent = env.BUDGET ? await num(env.BUDGET, `spend:${now().slice(0, 7)}`) : 0;
-  return json({ ai: Boolean(env.ANTHROPIC_API_KEY && env.BUDGET), model: MODEL, month: now().slice(0, 7), budgetLeftUsd: Math.max(0, Number((cap - spent).toFixed(2))) });
+  const spent = (await guard.recorded(env.BUDGET || null)) + guard.unwritten();
+  return json({ ai: Boolean(env.ANTHROPIC_API_KEY), model: MODEL, month: thisMonth(), budgetLeftUsd: Math.max(0, Number((cap - spent).toFixed(2))) });
 }
