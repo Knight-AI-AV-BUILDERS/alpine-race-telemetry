@@ -46,7 +46,7 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 ## Approach
 
 1. **Timecode.** Each video's left audio channel carries SMPTE linear timecode at 25 frames per second. A biphase-mark decoder written for this project reads it and fits media time to timecode with sub-millisecond residuals.
-2. **Camera motion.** Corner features are tracked between frames (pyramidal Lucas-Kanade) and a similarity transform is fitted with RANSAC: pan, tilt, roll and zoom. The RANSAC draws are seeded, so the same videos always give the same answer.
+2. **Camera motion.** Corner features are tracked between frames (pyramidal Lucas-Kanade) and a similarity transform is fitted with RANSAC: pan, tilt, roll and zoom. It uses 1,000 seeded RANSAC draws, enough to converge, so the same videos always give the same answer.
 3. **Camera passages.** A camera pans fastest when the racer passes closest to it, and every racer passes that same spot, so each camera gives a shared course point with an exact time. Pan peaks are grouped across racers by their fraction of the run; the group most racers share wins (near-ties go to the tighter group, then the stronger pan), which rejects whip-pans to find the racer.
 4. **Start and finish.** The highest camera holds on the start until the push-off; the run start is a fixed lag after its first pan, cross-checked against its passage. The finish is a fixed lag after the lowest camera's video ends. Both lags were measured on the training racers.
 5. **Placing the shared points.** A gravity and drag model built from the course length and vertical drop gives speeds at the passages, normalised by each racer's own average speed; the points are solved by least squares so every racer's segment lengths agree, with the course length fixed as the last point.
@@ -56,18 +56,20 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 
 ## Accuracy against GPS
 
-Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each results row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input. Numbers are for the shipped code, which gives the same answer every time it runs on the same videos.
+Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each results row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input. Numbers are for the shipped code, whose camera-motion fit has converged: it gives the same answer every time, whatever its random seed.
 
 | Racers | Role | Speed error | Distance error | Run time error | Time error at equal distance |
 |---|---|---|---|---|---|
 | ADRSEJ, ERIARV, RYACOC | calibration | 6.5 km/h | 12 m | 0.07 s | 0.47 s |
-| KYLNEG, RIVRAD, SAMMOR | first holdout | 9.8 km/h | 21 m | 0.19 s | 0.83 s |
-| ALEKIL, BRYBEN, FREMOL | final holdout | 7.5 km/h | 15 m | 0.20 s | 0.61 s |
+| KYLNEG, RIVRAD, SAMMOR | first holdout | 9.9 km/h | 22 m | 0.19 s | 0.84 s |
+| ALEKIL, BRYBEN, FREMOL | final holdout | 7.5 km/h | 15 m | 0.20 s | 0.60 s |
 | All nine | | 8.0 km/h | 16 m | 0.15 s | 0.64 s |
 
 Errors are mean absolute errors over every row of every run, at 10 rows per second. All nine GPS racers were analysed together, as a coach would use the tool. The first holdout exposed two failure modes (an operator who pans before the push-off, and a camera with two pan peaks), which were fixed with structural rules rather than refitted constants; because those fixes were found on it, it is not fully independent. The method was then frozen (git tag `method-freeze-20261201`) before the final holdout was downloaded.
 
-The final holdout was first scored once with the frozen method on December 1, giving 6.6 km/h, 14 m and 0.20 s. That run used an unseeded random fit for the camera motion. Seeding it, so results repeat exactly and with no other change, gives the 7.5 km/h above on the same racers. The difference comes from one camera that sees the racers pass twice, about 190 m apart; which passage it uses flipped with the random draw, and that moves the shared course points for everyone. We report the repeatable figure. Making that camera's choice stable is the next accuracy step.
+The final holdout was first scored once with the frozen method on December 1, giving 6.6 km/h, 14 m and 0.20 s. That run used a camera-motion fit with 200 random draws, and its answer depended on the draw: one camera sees the racers pass twice, about 190 m apart, and which passage it used flipped from run to run, moving the shared course points for everyone. Over four different draws the final holdout ranged from 6.6 to 7.5 km/h. With 1,000 draws the fit converges and every seed gives the same answer, 7.5 km/h, which is the figure above; the 6.6 was a favourable draw, not a better method.
+
+What we tried after the freeze, choosing only on the calibration and first-holdout racers: a passage rule that keeps that camera's choice fixed (better on those six racers, worse on the final holdout, so not shipped); using every tight passage as a course point; a speed curve shaped by the gravity and drag model; and speed measured from the tracked racer's size and motion at each camera. None lowered the error. The remaining error comes from where each camera sits on the course (up to about 35 m off), which passage times alone cannot pin down.
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
 

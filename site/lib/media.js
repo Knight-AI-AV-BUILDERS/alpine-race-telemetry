@@ -58,7 +58,7 @@ export async function demux(file) {
 }
 
 // Camera motion series [{ t, M, inliers }] at analysis width, in a Web Worker when possible.
-export async function surveyClip(file, { width = 480, stride = 2, seed = 0, iters = 200, onProgress } = {}) {
+export async function surveyClip(file, { width = 480, stride = 2, seed = 0, iters = 1000, onProgress } = {}) {
   const d = await demux(file);
   const meta = { width: d.config.codedWidth, height: d.config.codedHeight, frames: d.frames, fps: d.fps };
   if (typeof Worker === 'undefined') return { ...meta, ...(await surveyDemuxed(d, { width, stride, seed, iters, onProgress })) };

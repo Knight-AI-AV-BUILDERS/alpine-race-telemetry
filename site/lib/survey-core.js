@@ -1,7 +1,7 @@
 // Decode encoded frames with WebCodecs and estimate camera motion (runs in a worker or the page).
 import { grayFromRGBA, pyramid, cameraMotion, seededRng } from './flow.js';
 
-export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iters = 200, onProgress } = {}) {
+export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iters = 1000, onProgress } = {}) {   // 1,000 RANSAC draws: converged, so the seed no longer matters
   const canvas = new OffscreenCanvas(width, Math.round((width * 9) / 16));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const series = [];
