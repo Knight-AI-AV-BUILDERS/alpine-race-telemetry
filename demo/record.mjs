@@ -10,14 +10,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT || 'C:/Users/Copper Mile/Projects/d-rec/demo/node_modules/playwright');
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '..');
 const OUT = path.join(HERE, 'out'), PROFILE = path.join(HERE, '.profile');
 const DATA = process.env.ALPINE_DATA || 'Z:/alpine-data/organizer-20261201';
 const AI = process.env.ALPINE_AI_URL || 'https://alpine-race-telemetry.pages.dev';
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const FFMPEG = process.env.FFMPEG || 'C:/Users/Copper Mile/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0.1-full_build/bin/ffmpeg.exe';
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const RACERS = (process.env.RACERS || 'ERIARV,RYACOC').split(',');
 const W = 1920, H = 1080, ONSCREEN = process.argv.includes('--onscreen');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

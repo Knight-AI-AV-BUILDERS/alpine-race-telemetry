@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
-const FFMPEG = process.env.FFMPEG || 'C:/Users/Copper Mile/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0.1-full_build/bin/ffmpeg.exe';
+const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const [ta = 8, tt = 10] = process.argv.slice(2).map(Number);
 const S = JSON.parse(readFileSync(path.join(OUT, 'scenes.json'), 'utf8'));
 const at = (name) => S.scenes.find((s) => s.name === name).at;
