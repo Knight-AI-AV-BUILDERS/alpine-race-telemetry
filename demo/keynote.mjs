@@ -124,10 +124,12 @@ await until(() => !document.getElementById('howto').hidden, 12000, 150);
 mark('explainer');
 await glideTo({ x: 1500, y: 760 }, 900);
 await sleep(3600);
-await tap('#slideNext');
-await sleep(3800);
-await tap('#slideNext');
-await sleep(3800);
+// the slides also advance by themselves, so click Next only while it is there
+for (let i = 0; i < 2; i++) {
+  if (await frame.isVisible('#slideNext')) await tap('#slideNext');
+  await sleep(3800);
+}
+await frame.waitForSelector('#howtoClose:not([hidden])', { timeout: 20000 });
 await tap('#howtoClose');
 await sleep(800);
 
