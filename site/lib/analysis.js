@@ -21,9 +21,9 @@ const G = 9.81;
 // passage cluster choice: most athletes, then tightest agreement in run fraction, then stronger pan
 let TIE = 1, ORDER = (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength);
 export const _debug = { clusters: [] };   // for lab scripts
-let TWO = null, ALLPTS = null, FRAC = 0, SHAPE = null;
+let TWO = null, ALLPTS = null, FRAC = 0, SHAPE = null;   // FRAC 0.75 tested 12-02: stable but did not generalise (lab only)
 export function _setShape(o) { SHAPE = o || null; }
-export function _setFrac(f) { FRAC = Number(f) || 0; }
+export function _setFrac(f) { FRAC = f === undefined ? 0.75 : Number(f) || 0; }
 export function _setAllPoints(support, spread, gap) { ALLPTS = support ? { support, spread, gap } : null; }
 export function _setTwo(support, spread, gap) { TWO = support ? { support, spread, gap } : null; }
 export function _setRule(tie, order) { TIE = tie; ORDER = order === 'spread' ? (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength) : (p1, p2) => p2.strength - p1.strength; }

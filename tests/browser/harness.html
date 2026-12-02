@@ -9,7 +9,7 @@ window.runClip = async (url, name) => {
   const t0 = performance.now();
   const clock = await readTimecode(file);
   const t1 = performance.now();
-  const sv = await surveyClip(file, { seed: Number(globalThis.KINETICUS_SEED || 0) });
+  const sv = await surveyClip(file, { seed: Number(globalThis.KINETICUS_SEED || 0), iters: Number(globalThis.KINETICUS_ITERS || 200) });
   const t2 = performance.now();
   return { parsed: parseClipName(name), first: clock.first, last: clock.last, words: clock.words, slope: clock.slope, intercept: clock.intercept,
     ltcMs: Math.round(t1 - t0), surveyMs: Math.round(t2 - t1), frames: sv.frames, fps: sv.fps, n: sv.series.length,

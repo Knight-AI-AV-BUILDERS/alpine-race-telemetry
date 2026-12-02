@@ -11,6 +11,7 @@ if (process.env.ALPINE_TWO) { const [a, b, g] = process.env.ALPINE_TWO.split(","
 if (process.env.ALPINE_RULE) { const [tie, order] = process.env.ALPINE_RULE.split(','); _setRule(Number(tie), order); }
 import { resultsCsv } from '../../site/lib/results.js';
 import { loadVision } from './vision-loader.mjs';
+import { loadTrackVision } from './vision-track.mjs';
 
 const [dir, out, L, sa, fa] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -24,7 +25,9 @@ for (const f of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
     survey: { width: 480, series } });
 }
 const cal = { ...CAL, ...(process.env.ALPINE_CAL ? JSON.parse(process.env.ALPINE_CAL) : {}) };
-const speedAt = process.env.ALPINE_VISION ? loadVision(process.env.ALPINE_VISION, Number(process.env.ALPINE_BODY || 1.284)) : null;
+const speedAt = process.env.ALPINE_VTRACK
+  ? loadTrackVision(process.env.ALPINE_VTRACK, dir, { offset: cal.clockOffsetS })
+  : process.env.ALPINE_VISION ? loadVision(process.env.ALPINE_VISION, Number(process.env.ALPINE_BODY || 1.284)) : null;
 const res = analyse(athletes, { length: Number(L), startAltitude: Number(sa), finishAltitude: Number(fa) }, { cal, speedAt });
 console.log('points', res.points.map((x) => Math.round(x)).join(' '));
 writeFileSync(path.join(out, 'passages.json'), JSON.stringify({ points: res.points, positions: res.positions, pointPos: res.pointPos, athletes: Object.fromEntries(Object.entries(res.athletes).map(([c, a]) => [c, a.passages])) }));

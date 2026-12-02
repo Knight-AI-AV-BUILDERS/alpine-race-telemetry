@@ -19,9 +19,12 @@ const srv = http.createServer(async (q, s) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
   if (u === '/api/identify' && q.method === 'POST') {
     if (!aiUrl) { s.writeHead(404); s.end(); return; }
-    const chunks = []; for await (const c of q) chunks.push(c);
-    const r = await fetch(new URL('/api/identify', aiUrl), { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' }, body: Buffer.concat(chunks) });
-    s.writeHead(r.status, { 'content-type': 'application/json' }); s.end(await r.text()); return;
+    try {
+      const chunks = []; for await (const c of q) chunks.push(c);
+      const r = await fetch(new URL('/api/identify', aiUrl), { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' }, body: Buffer.concat(chunks) });
+      s.writeHead(r.status, { 'content-type': 'application/json' }); s.end(await r.text());
+    } catch (e) { s.writeHead(502, { 'content-type': 'application/json' }); s.end(JSON.stringify({ fallback: true, reason: 'proxy error' })); }
+    return;
   }
   const root = u.startsWith('/data/') ? path.resolve(data) : path.resolve(repo);
   const f = path.resolve(root, '.' + (u.startsWith('/data/') ? u.slice(5) : u));
@@ -37,14 +40,16 @@ const files = readdirSync(data);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined, channel: process.env.CHROME_PATH ? undefined : 'chrome' });
 const lanes = Number(lanesArg || 2);
 let done = 0;
+// A fresh page per clip: one long-lived page ran out of memory after ~40 videos of 100+ MB each
+// and every later fetch failed.
 async function lane() {
-  const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${port}/tests/browser/harness.html`);
-  await page.waitForFunction(() => window.ready === true);
   while (clips.length) {
     const b = clips.shift();
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/tests/browser/harness.html`);
+    await page.waitForFunction(() => window.ready === true);
     const name = files.find((n) => n.replace(/\.(mp4|MP4)$/, '') === b);
-    if (!name) continue;
+    if (!name) { await page.close(); continue; }
     const sv = JSON.parse(readFileSync(path.join(surveyDir, b + '.json'), 'utf8'));
     try {
       const r = await page.evaluate(async ([url, nm, series]) => {
@@ -56,7 +61,7 @@ async function lane() {
       writeFileSync(path.join(outDir, b + '.json'), JSON.stringify(r));
       console.log(++done, b, 'ai', r.ai && r.ai.used, 'seeds', r.seeds.length, 'tracked', r.frames.filter((f) => f.box && f.src !== 'coast').length, '/', r.frames.length);
     } catch (e) { console.log('FAIL', b, e.message.slice(0, 120)); }
+    await page.close();
   }
-  await page.close();
 }
 try { await Promise.all(Array.from({ length: lanes }, lane)); } finally { await browser.close(); srv.close(); }
