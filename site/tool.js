@@ -34,8 +34,13 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
   box.append(num, u);
   const range = document.createElement('input');
   Object.assign(range, { type: 'range', min: el.dataset.min, max: el.dataset.max, step: el.dataset.step, value: el.dataset.value });
-  range.setAttribute('aria-label', el.querySelector('label').textContent);
-  el.append(box, range);
+  const label = el.querySelector('label');
+  range.setAttribute('aria-label', key === 'at' ? 'Course point on the track' : label.textContent);
+  if (key === 'at') {
+    const position = Object.assign(document.createElement('div'), { className: 'course-position' });
+    position.append(label, box);
+    el.append(range, position);
+  } else el.append(box, range);
   if (el.dataset.idk) {
     // each value can be skipped on its own; the note says what Kineticus does instead
     const idk = Object.assign(document.createElement('button'), { type: 'button', className: 'idk', textContent: "I don't know" });
@@ -46,12 +51,25 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
     idk.addEventListener('click', () => setUnknown(key, !unknown[key]));
     el._idk = idk; el._note = note;
   }
-  const paint = () => { const p = ((range.value - range.min) / (range.max - range.min)) * 100; range.style.setProperty('--pct', `${p}%`); };
+  const paint = () => {
+    const p = ((range.value - range.min) / (range.max - range.min)) * 100;
+    range.style.setProperty('--pct', `${p}%`);
+    if (key === 'at') {
+      const text = `${Number(range.value).toLocaleString('en-US')} m`;
+      if (range.getAttribute('aria-valuetext') !== text) range.setAttribute('aria-valuetext', text);
+    }
+  };
   const s = { el, num, range, listeners: [], get: () => Number(num.value),
-    set(v, quiet = false) { num.value = v; range.value = v; paint(); if (!quiet) s.listeners.forEach((f) => f(Number(v))); },
+    set(v, quiet = false) { if (Number(num.value) !== Number(v) || num.value === '') num.value = v; range.value = v; paint(); if (!quiet) s.listeners.forEach((f) => f(Number(v))); },
     setMax(m) { num.max = m; range.max = m; paint(); } };
   range.addEventListener('input', () => s.set(range.value));
-  num.addEventListener('input', () => { if (num.value !== '' && Number.isFinite(Number(num.value))) { range.value = num.value; paint(); s.listeners.forEach((f) => f(Number(num.value))); } });
+  num.addEventListener('input', () => {
+    if (num.value === '' || !Number.isFinite(Number(num.value)) || (key === 'at' && !num.checkValidity())) return;
+    range.value = num.value;
+    paint();
+    s.listeners.forEach((f) => f(Number(num.value)));
+  });
+  if (key === 'at') num.addEventListener('change', () => { if (!num.checkValidity()) num.value = range.value; });
   paint();
   sliders[key] = s;
 }
@@ -611,10 +629,36 @@ function showTracking() {
 }
 
 // ---------- results ----------
+function setRadio(button, checked) {
+  button.setAttribute('aria-checked', String(checked));
+  button.tabIndex = checked ? 0 : -1;
+}
+
+function replaceRadios(group, buttons) {
+  const hadFocus = group.contains(document.activeElement);
+  group.replaceChildren(...buttons);
+  if (hadFocus) group.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+}
+
+for (const group of $('results').querySelectorAll('[role="radiogroup"]')) {
+  group.addEventListener('keydown', (e) => {
+    const direction = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!direction || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const buttons = [...group.querySelectorAll('button[role="radio"]')];
+    const index = buttons.indexOf(e.target);
+    if (index < 0) return;
+    e.preventDefault();
+    const next = buttons[(index + direction + buttons.length) % buttons.length];
+    if (next === e.target) return;
+    next.focus({ preventScroll: true });
+    next.click();
+  });
+}
+
 function chips(container, codes, current, onPick) {
-  container.replaceChildren(...codes.map((c) => {
+  replaceRadios(container, codes.map((c) => {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = c; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(c === current));
+    b.type = 'button'; b.textContent = c; b.setAttribute('role', 'radio'); setRadio(b, c === current);
     b.addEventListener('click', () => onPick(c));
     return b;
   }));
@@ -636,6 +680,7 @@ function showResults() {
   }));
   $('assumptions').textContent = result.notes.join(' ');
   $('results').hidden = false;
+  $('seekStatus').textContent = '';
   refresh();
 }
 
@@ -677,29 +722,36 @@ function setCameraA(section, uA, autoplay = false) {
   if (activeA) setVideoTime(video, mediaOf(activeA, uA), autoplay ? 0.001 : 0.02, autoplay);
 }
 
-function refresh() {
+function refresh(keepPoint = false) {
   const codes = Object.keys(result.athletes);
+  const point = Number(sliders.at.range.value);
   pause();
-  chips($('athA'), codes, A, (c) => { A = c; if (B === A) B = codes.find((x) => x !== A); refresh(); });
-  chips($('athB'), codes, B, (c) => { B = c; if (A === B) A = codes.find((x) => x !== B); refresh(); });
+  chips($('athA'), codes, A, (c) => { A = c; if (B === A) B = codes.find((x) => x !== A); refresh(true); });
+  chips($('athB'), codes, B, (c) => { B = c; if (A === B) A = codes.find((x) => x !== B); refresh(true); });
   rows = B ? compare(result.athletes[A], result.athletes[B], result.course.length) : [];
   gapRows.clear();
   const edges = [0, ...result.points.slice(1, -1), result.course.length];
   const summary = B ? coachingSummary(A, B, rows, edges) : ['Add a second racer to compare speed and time gain or loss.'];
   $('summary').replaceChildren(...summary.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   const a = result.athletes[A], first = a.passages.slice(1, -1).find(Number.isFinite);
-  seekTo(Number.isFinite(first) ? a.distance(first) : 0);
+  seekTo(keepPoint ? point : Number.isFinite(first) ? a.distance(first) : 0, keepPoint);
   wantTracks([A, B], [activeA, activeB]);
 }
 
 // Move both racers to course point d (metres).
-function seekTo(d) {
-  const a = result.athletes[A], uA = timeAtDistance(a, Math.max(1, d));
+function seekTo(d, announce = false) {
+  const point = Math.max(0, Math.min(result.course.length, d));
+  const a = result.athletes[A], uA = timeAtDistance(a, point);
   if (!Number.isFinite(uA)) return;
   setCameraA(sectionCovering(A, uA, activeA), uA);
-  update(d, uA);
+  update(point, uA);
+  if (announce) {
+    const verdict = $('gapLead').textContent;
+    const comparison = B ? [$('capB').textContent, verdict ? `${verdict} ${$('gapValue').textContent}` : $('gapWhere').textContent] : [];
+    $('seekStatus').textContent = [`Course point ${fmtM(point)}`, $('capA').textContent, ...comparison].join('. ');
+  }
 }
-sliders.at.listeners.push((d) => { pause(); seekTo(d); });
+sliders.at.listeners.push((d) => { pause(); seekTo(d, true); });
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const svgFont = () => css('--font').replace(/"/g, "'");   // safe inside a double-quoted SVG attribute
@@ -757,18 +809,18 @@ function renderStats(force = false) {
   const code = statsWho === 'B' ? B : A, other = statsWho === 'B' ? A : B;
   const clip = statsWho === 'B' ? activeB : activeA;
   const tracking = Boolean(clip && clip.trackJob && clip.track === undefined);
-  const key = [code, other, statsScope, clip ? clip.file.name : '', clip && clip.track ? 'tracked' : '', tracking].join('|');
+  const key = JSON.stringify(statsScope === 'run' ? [code, other, statsScope]
+    : [code, other, statsScope, clip?.file.name, Boolean(clip?.track), tracking]);
   if (!force && key === statsKey) return;
   statsKey = key;
-  const seg = (b, on) => b.setAttribute('aria-checked', String(on));
   const who = B ? [['A', A], ['B', B]] : [['A', A]];
-  $('statsWho').replaceChildren(...who.map(([w, c]) => {
+  replaceRadios($('statsWho'), who.map(([w, c]) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: c, className: w === 'A' ? 'a' : 'b' });
-    b.setAttribute('role', 'radio'); seg(b, w === statsWho);
+    b.setAttribute('role', 'radio'); setRadio(b, w === statsWho);
     b.addEventListener('click', () => { statsWho = w; renderStats(true); });
     return b;
   }));
-  $('statsScope').querySelectorAll('button').forEach((b) => seg(b, b.dataset.scope === statsScope));
+  $('statsScope').querySelectorAll('button').forEach((b) => setRadio(b, b.dataset.scope === statsScope));
   const a = result.athletes[code], L = result.course.length;
   const geo = { points: result.points, pointPos: result.pointPos };
   const notes = [];
@@ -807,7 +859,14 @@ function renderStats(force = false) {
     const cells = [r.name, fmtM(r.d), `${r.t.toFixed(2)} s`, `${Math.round(r.v * 3.6)} km/h`];
     cells.forEach((t, i) => {
       const c = document.createElement(i ? 'td' : 'th');
-      c.textContent = t; if (!i) c.scope = 'row';
+      if (i) c.textContent = t;
+      else {
+        c.scope = 'row';
+        const jump = Object.assign(document.createElement('button'), { className: 'split-jump', type: 'button', textContent: t });
+        jump.setAttribute('aria-label', `Review at ${t.toLowerCase()}, ${fmtM(r.d)}`);
+        jump.addEventListener('click', () => { pause(); seekTo(r.d, true); });
+        c.append(jump);
+      }
       tr.append(c);
     });
     body.append(tr);
@@ -893,7 +952,7 @@ $('chart').addEventListener('click', (e) => {
   if (!result) return;
   const r = $('chart').getBoundingClientRect(), pad = (44 / chartW) * r.width;
   const d = ((e.clientX - r.left - pad) / (r.width - 2 * pad)) * result.course.length;
-  pause(); seekTo(Math.max(0, Math.min(result.course.length, d)));
+  pause(); seekTo(d, true);
 });
 addEventListener('themechange', () => { if (result) update(); });
 addEventListener('resize', () => { if (result && !playing) update(); });
@@ -957,12 +1016,14 @@ $('vidA').addEventListener('ended', () => {
 for (const b of document.querySelectorAll('.rate button')) {
   b.addEventListener('click', () => {
     rate = Number(b.dataset.rate);
-    document.querySelectorAll('.rate button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll('.rate button').forEach((x) => setRadio(x, x === b));
     $('vidA').playbackRate = rate; $('vidB').playbackRate = rate;
   });
 }
 addEventListener('keydown', (e) => {
-  if (!result || $('results').hidden || e.target.matches('input, button, summary') || !$('howto').hidden) return;
+  if (!result || $('results').hidden || !$('howto').hidden || !(e.target instanceof Element)
+      || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
+      || e.target.closest('input, button, select, textarea, a, summary, [contenteditable]')) return;
   if (e.key === ' ') { e.preventDefault(); if (playing) pause(); else play(); }
-  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { pause(); seekTo(sliders.at.get() + (e.key === 'ArrowRight' ? 10 : -10)); }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { pause(); seekTo(sliders.at.get() + (e.key === 'ArrowRight' ? 10 : -10), true); }
 });

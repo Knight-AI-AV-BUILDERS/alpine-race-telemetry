@@ -18,6 +18,8 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 4. For new organizer footage, the default follows the starter pack's UTC specification. Choose **Known offset** if your event clock differs, or **Unknown** to leave UTC blank. The Beaver Creek files use their own 37-second correction. Select **Analyse the race**.
 5. Pick two racers, press play or scrub to a course point. The video overlay shows estimated speed and elapsed time, the chart shows both speeds and the running gap, and the coaching summary highlights supported sections. Per-racer CSVs and applied assumptions are under **For judges and analysts**.
 
+Enter a distance in **Course point** or choose a split under **Stats** to review both racers at that point. When the course line has focus, the arrow keys move one metre at a time.
+
 Use **Watch the demo** for the recorded run, or **Use Beaver Creek demo** to process the published clips with the local tracker and no AI calls.
 
 ## What a coach sees
