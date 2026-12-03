@@ -16,8 +16,8 @@ test('whole-run stats', () => {
   assert.ok(s.length >= 12);
   assert.equal(get(s, 'Run time').value, '60.00 s');
   assert.equal(get(s, 'Average speed').value, '144 km/h');
-  assert.equal(get(s, 'Top speed').value, '252 km/h');
-  assert.match(get(s, 'Top speed').sub, /^at 2,400 m, 60\.0 s in$/);
+  assert.equal(get(s, 'Estimated peak speed').value, '252 km/h');
+  assert.match(get(s, 'Estimated peak speed').sub, /^at 2,400 m, 60\.0 s in$/);
   assert.equal(get(s, 'Speed at the finish').value, '252 km/h');
   assert.equal(get(s, 'Strongest acceleration').value, '0.10 g');
   assert.equal(get(s, 'Hardest braking').value, '-');

@@ -1,11 +1,12 @@
 // Decode encoded frames with WebCodecs and estimate camera motion (runs in a worker or the page).
 import { grayFromRGBA, pyramid, cameraMotion, seededRng } from './flow.js';
-import { MAX_PICTURE_STEP_S } from './coverage.js';
+import { MAX_PICTURE_STEP_S, joinPictureGaps, watchFrozenPictures } from './coverage.js';
 
 export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iters = 1000, onProgress } = {}) {   // 1,000 RANSAC draws: converged, so the seed no longer matters
   const canvas = new OffscreenCanvas(width, Math.round((width * 9) / 16));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const series = [], pictureGaps = [];
+  const frozen = watchFrozenPictures();
   let prev = null, lastPicture = null, n = 0, count = 0, err = null;
   const handle = (frame) => {
     const t = frame.timestamp / 1e6;
@@ -21,7 +22,13 @@ export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iter
     if (canvas.height !== h) canvas.height = h;
     ctx.drawImage(frame, 0, 0, width, h);
     frame.close();
-    const pyr = pyramid(grayFromRGBA(ctx.getImageData(0, 0, width, h).data, width, h));
+    const pixels = ctx.getImageData(0, 0, width, h).data;
+    const freeze = frozen.observe(t, pixels, width);
+    if (freeze) {
+      pictureGaps.push(freeze);
+      prev = null;
+    }
+    const pyr = pyramid(grayFromRGBA(pixels, width, h));
     if (prev) {
       const r = cameraMotion(prev, pyr, { rng: seededRng(n + seed), iters });   // seed: 0 in the app; tests vary it
       series.push({ t, M: r ? r.M : null, inliers: r ? r.inliers : 0 });
@@ -42,5 +49,7 @@ export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iter
   } finally {
     if (decoder.state !== 'closed') decoder.close();
   }
-  return { width, series, pictureGaps };
+  const trailingFreeze = frozen.finish();
+  if (trailingFreeze) pictureGaps.push(trailingFreeze);
+  return { width, series, pictureGaps: joinPictureGaps(pictureGaps) };
 }

@@ -70,7 +70,7 @@ export function runStats(a, { length: L, drop, points, pointPos, rows = null, ot
   const out = [
     { label: 'Run time', value: fmtS(T), sub: 'start gate to finish line' },
     { label: 'Average speed', value: fmtV(L / T), sub: `over ${fmtM(L)}` },
-    { label: 'Top speed', value: fmtV(top.v), sub: at(top) },
+    { label: 'Estimated peak speed', value: fmtV(top.v), sub: at(top) },
     { label: 'Lowest speed after the start', value: fmtV(low.v), sub: at(low) },
     { label: 'Speed at the finish', value: fmtV(a.speed(a.finish)), sub: 'crossing the line' },
     { label: 'Strongest acceleration', value: `${(push.acc / G).toFixed(2)} g`, sub: at(push) },

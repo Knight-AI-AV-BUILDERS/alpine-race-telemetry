@@ -524,7 +524,7 @@ $('run').addEventListener('click', async () => {
     if (omitted) notes.push(`${omitted} ${omitted === 1 ? 'file was' : 'files were'} left out. Return to clip assignments for details.`);
     if ([...selected].some((c) => c.timingTrimmed)) notes.push('WebM telemetry uses only the picture that overlaps usable audio timecode.');
     if ([...selected].some((c) => c.survey.pictureGaps?.length)) {
-      notes.push('Gaps in the video frames are left out of playback and exports unless another camera covers them. Use a continuous original export if available.');
+      notes.push('Missing or frozen pictures are left out of playback and exports unless another camera covers the same time. Use a continuous original export if available.');
     }
     notes.push(clockNote || clock.note);
     notes.push('Start and finish use video cues calibrated at Beaver Creek. Camera positions without surveyed distances and all speed values are estimates.');

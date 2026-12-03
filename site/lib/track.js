@@ -101,7 +101,7 @@ export async function trackClip(file, survey, { useAi = true, hint = 'a downhill
   const worker = new Worker(new URL('./track-worker.js', import.meta.url), { type: 'module' });
   const call = rpc(worker);
   try {
-    await call({ cmd: 'load', demuxed: d }, d.chunks.map((c) => c.data));
+    await call({ cmd: 'load', demuxed: d, pictureGaps: survey.pictureGaps }, d.chunks.map((c) => c.data));
     let seeds = [], ai = { used: false, reason: 'AI tracking is off' };
     if (useAi) {
       status('keyframes');
