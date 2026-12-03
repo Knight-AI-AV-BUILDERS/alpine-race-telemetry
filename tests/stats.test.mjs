@@ -32,7 +32,7 @@ test('whole-run stats', () => {
 test('head-to-head stats appear when there is a second racer', () => {
   const rows = [{ d: 100, gap: -0.1 }, { d: 1300, gap: 0.42 }, { d: 2390, gap: 0.3 }];
   const s = runStats(a, { ...course, rows, other: 'RYACOC' });
-  assert.equal(get(s, 'Gap to RYACOC at the finish').value, '+0.30 s');
+  assert.equal(get(s, 'Gap to RYACOC at the last shared point').value, '+0.30 s');
   assert.equal(get(s, 'Biggest lead over RYACOC').value, '0.42 s');
   assert.equal(get(s, 'Biggest lead over RYACOC').sub, 'at 1,300 m');
 });

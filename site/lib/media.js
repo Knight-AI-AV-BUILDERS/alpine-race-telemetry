@@ -6,15 +6,33 @@ import { surveyDemuxed } from './survey-core.js';
 export function parseClipName(name) {
   // ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4, e.g. ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4
   const m = /^([A-Za-z]{3,8})_[A-Za-z0-9_-]*_POS(\d{1,2})\.(mp4|mov)$/i.exec(name);
-  return m ? { athlete: m[1].toUpperCase(), pos: Number(m[2]) } : null;
+  if (m && Number(m[2]) > 0) return { athlete: m[1].toUpperCase(), pos: Number(m[2]) };
+  const simple = /^([A-Za-z0-9][A-Za-z0-9 -]{0,39}?)[ _-]+(?:POS|CAM)[ _-]*(\d{1,2})(?:\.[^.]+)?$/i.exec(name);
+  return simple && Number(simple[2]) > 0 ? { athlete: simple[1].trim().toUpperCase(), pos: Number(simple[2]) } : null;
 }
 
 export async function readTimecode(file) {
   const buf = await file.arrayBuffer();
   const ctx = new OfflineAudioContext(1, 1, 48000);
-  const audio = await ctx.decodeAudioData(buf);
+  let audio;
+  try { audio = await ctx.decodeAudioData(buf); }
+  catch { throw new Error('The browser could not read an audio track. Try the original camera clip with left-channel LTC.'); }
   // decodeAudioData resamples to the context rate; LTC survives resampling
   return clipClock(audio.getChannelData(0), audio.sampleRate, 0);
+}
+
+// WebCodecs yields track timestamps; <video> and decoded audio use the movie timeline.
+function presentationEdit(mp4, track, movieScale) {
+  const entries = mp4.getTrackById(track.id).edts?.elst?.entries || [];
+  if (!entries.length) return { lead: 0, trim: 0, end: Infinity };
+  const leading = entries[0].media_time === -1;
+  const edit = entries[Number(leading)];
+  if (entries.length !== 1 + Number(leading) || !edit || edit.media_time < 0 ||
+      edit.media_rate_integer !== 1 || edit.media_rate_fraction !== 0) {
+    throw new Error('This clip contains a complex edit list. Export a continuous clip with its original LTC audio.');
+  }
+  const lead = leading ? entries[0].segment_duration / movieScale : 0;
+  return { lead, trim: edit.media_time / track.timescale, end: lead + edit.segment_duration / movieScale };
 }
 
 function decoderDescription(mp4, trackId) {
@@ -33,15 +51,17 @@ function decoderDescription(mp4, trackId) {
 
 // Demux on the main thread (mp4box is a classic script): decoder config plus encoded frames.
 export async function demux(file) {
+  if (!globalThis.MP4Box) throw new Error('The video reader could not load. Check your connection and reload Kineticus.');
   const buf = await file.arrayBuffer();
   buf.fileStart = 0;
   const mp4 = MP4Box.createFile();
   const samples = [];
   let info;
   await new Promise((resolve, reject) => {
-    mp4.onError = reject;
+    mp4.onError = () => reject(new Error('The video container is damaged or incomplete. Try the original export.'));
     mp4.onReady = (i) => {
       info = i;
+      if (!i.videoTracks.length) return;
       mp4.setExtractionOptions(i.videoTracks[0].id, null, { nbSamples: Infinity });
       mp4.start();
     };
@@ -50,16 +70,26 @@ export async function demux(file) {
     mp4.flush();
     resolve();
   });
-  const tr = info.videoTracks[0];
-  const chunks = samples.map((s) => ({ key: s.is_sync, ts: (1e6 * s.cts) / s.timescale, dur: (1e6 * s.duration) / s.timescale,
+  const tr = info?.videoTracks[0];
+  if (!tr || !samples.length || (tr.nb_samples > samples.length)) {
+    throw new Error('No complete video track found. Try the original MP4 or MOV export.');
+  }
+  const edit = presentationEdit(mp4, tr, info.timescale);
+  if (info.audioTracks[0] && presentationEdit(mp4, info.audioTracks[0], info.timescale).lead > 0) {
+    throw new Error('The audio track has a leading edit. Export with picture and LTC starting together to preserve sync.');
+  }
+  const chunks = samples.map((s) => ({ key: s.is_sync, ts: Math.round(1e6 * (s.cts / s.timescale + edit.lead - edit.trim)), dur: Math.round(1e6 * s.duration / s.timescale),
     data: s.data.buffer.slice(s.data.byteOffset, s.data.byteOffset + s.data.byteLength) }));
   return { config: { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description: decoderDescription(mp4, tr.id) },
-    chunks, frames: samples.length, fps: samples.length / (tr.duration / tr.timescale) };
+    chunks, start: edit.lead, end: edit.end, frames: samples.length, fps: samples.length / (tr.duration / tr.timescale) };
 }
 
 // Camera motion series [{ t, M, inliers }] at analysis width, in a Web Worker when possible.
 export async function surveyClip(file, { width = 480, stride = 2, seed = 0, iters = 1000, onProgress } = {}) {
   const d = await demux(file);
+  if (!globalThis.VideoDecoder || !(await VideoDecoder.isConfigSupported(d.config)).supported) {
+    throw new Error('This browser cannot decode the video codec. Export H.264 MP4 with the original LTC audio intact.');
+  }
   const meta = { width: d.config.codedWidth, height: d.config.codedHeight, frames: d.frames, fps: d.fps };
   if (typeof Worker === 'undefined') return { ...meta, ...(await surveyDemuxed(d, { width, stride, seed, iters, onProgress })) };
   const worker = new Worker(new URL('./survey-worker.js', import.meta.url), { type: 'module' });
@@ -68,6 +98,7 @@ export async function surveyClip(file, { width = 480, stride = 2, seed = 0, iter
       worker.onmessage = (e) => {
         if (e.data.progress !== undefined) { if (onProgress) onProgress(e.data.progress); }
         else if (e.data.error) reject(new Error(e.data.error));
+        else if (e.data.result.series.length < 3) reject(new Error('Too few video frames to estimate camera motion.'));
         else resolve({ ...meta, ...e.data.result });
       };
       worker.onerror = (e) => reject(new Error(e.message || 'survey worker failed'));

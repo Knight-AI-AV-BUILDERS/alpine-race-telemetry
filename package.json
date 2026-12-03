@@ -1,10 +1,10 @@
 {
   "name": "alpine-race-telemetry",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Local alpine video review prototype with clearly labeled simulated scenes",
+  "description": "Video-only alpine race telemetry for coaching review",
   "scripts": {
-    "test": "node --test tests/model.test.cjs tests/ltc.test.mjs tests/engine.test.mjs tests/flow.test.mjs tests/summary.test.mjs tests/gps.test.mjs tests/track.test.mjs tests/identify.test.mjs tests/stats.test.mjs"
+    "test": "node --test tests/model.test.cjs tests/ltc.test.mjs tests/engine.test.mjs tests/flow.test.mjs tests/summary.test.mjs tests/gps.test.mjs tests/track.test.mjs tests/identify.test.mjs tests/stats.test.mjs tests/intake.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

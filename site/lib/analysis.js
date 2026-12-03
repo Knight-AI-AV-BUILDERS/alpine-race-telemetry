@@ -141,7 +141,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   // shared course points: every cluster of pan peaks that agrees across athletes (a camera can give two)
   const tau = (c, u) => (u - start[c]) / (finish[c] - start[c]);
   const minSupport = Math.max(1, Math.min(2, codes.length), Math.ceil(codes.length / 2));
-  const cols = [], pointPos = [], allClusters = [];
+  const cols = [], pointPos = [], allClusters = [], ambiguous = [];
   let lastMid = -Infinity;
   for (const pos of positions) {
     const cand = [];
@@ -177,6 +177,8 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
       const top = Math.max(...ok.map((cl) => cl.support));
       const floor = FRAC ? Math.max(minSupport, Math.ceil(FRAC * codes.length)) : top - TIE;
       const pick = (ok.filter((cl) => cl.support >= floor).length ? ok.filter((cl) => cl.support >= floor) : ok.filter((cl) => cl.support === top)).sort(ORDER)[0];
+      if (ok.some((cl) => cl !== pick && cl.support >= Math.max(minSupport, pick.support - 1)
+          && Math.abs(cl.mid - pick.mid) > cal.tauTolerance)) ambiguous.push(pos);
       let picks = [pick];
       // a camera that sees the racers pass twice (a long view down the course) gives two points,
       // when the second passage is also shared by most racers and just as tight
@@ -238,7 +240,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   const known = course.cameraDistances || {};
   for (let k = 1; k < K - 1; k++) { const d = Number(known[pointPos[k - 1]]); if (Number.isFinite(d) && d > 0 && d < L) x[k] = d; }
   for (let k = 1; k < K; k++) x[k] = Math.max(x[k], x[k - 1]);
-  const result = { points: x, positions, pointPos, start, finish, athletes: {} };
+  const result = { points: x, positions, pointPos, start, finish, ambiguous, athletes: {} };
   codes.forEach((c, i) => {
     const curve = SHAPE ? priorCurve(t[i], x, (u) => models[i].speed(u - start[c]), SHAPE) : athleteCurve(t[i], x);
     const spans = Object.values(clipInfo).filter((ci) => ci.pos !== undefined && clipInfo[`${c}:${ci.pos}`] === ci)
@@ -246,8 +248,10 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     const merged = [];
     for (const s of spans) { if (merged.length && s[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], s[1]); else merged.push([...s]); }
     const passTimes = t[i].filter(Number.isFinite);
+    const uncertain = pointPos.flatMap((pos, k) => ambiguous.includes(pos) && Number.isFinite(t[i][k + 1]) ? [t[i][k + 1]] : []);
     result.athletes[c] = { start: start[c], finish: finish[c], passages: t[i], spans: merged, distance: curve.value, speed: curve.slope,
-      confidence: (u) => Math.max(0.2, 0.9 - 0.04 * Math.min(...passTimes.map((p) => Math.abs(u - p)))) };
+      confidence: (u) => Math.min(uncertain.some((p) => Math.abs(u - p) <= 4) ? 0.45 : 1,
+        Math.max(0.2, 0.9 - 0.04 * Math.min(...passTimes.map((p) => Math.abs(u - p))))) };
   });
   return result;
 }

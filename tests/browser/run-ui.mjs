@@ -65,10 +65,11 @@ try {
   await page.screenshot({ path: path.join(out, 'height.png'), fullPage: true });
   if (process.env.ALPINE_UNKNOWN) await page.click('.slider[data-key="finishAlt"] .idk');
   await page.click('.screen[data-screen="2"] [data-go="3"]');
-  if (process.env.ALPINE_NOAI) { await page.click('.advanced summary'); await page.uncheck('#useAi'); }
-  if (process.env.ALPINE_CAMDIST) { if (!(await page.isVisible('#camDist'))) await page.click('.advanced summary'); await page.fill('#camDist', process.env.ALPINE_CAMDIST); }
+  const advanced = page.getByText('Advanced', { exact: true });
+  if (process.env.ALPINE_NOAI) { await advanced.click(); await page.uncheck('#useAi'); }
+  if (process.env.ALPINE_CAMDIST) { if (!(await page.isVisible('#camDist'))) await advanced.click(); await page.fill('#camDist', process.env.ALPINE_CAMDIST); }
   await page.setInputFiles('#files', names.map((n) => path.join(data, n)));
-  if (process.env.ALPINE_GPS) { await page.click('.advanced summary').catch(() => {}); await page.setInputFiles('#gpsFiles', process.env.ALPINE_GPS.split(';').map((n) => path.join(data, n))); }
+  if (process.env.ALPINE_GPS) { if (!(await page.isVisible('#gpsFiles'))) await advanced.click(); await page.setInputFiles('#gpsFiles', process.env.ALPINE_GPS.split(';').map((n) => path.join(data, n))); }
   report.listed = await page.locator('#matrix .cell[title$=".MP4"], #matrix .cell[title$=".mp4"]').count();
   await page.screenshot({ path: path.join(out, 'videos.png'), fullPage: true });
   }
@@ -117,7 +118,7 @@ try {
   await page.locator('#stats').screenshot({ path: path.join(out, 'stats-clip.png') });
   await page.click('#statsScope [data-scope="run"]');
   await page.screenshot({ path: path.join(out, 'results-light.png'), fullPage: true });
-  await page.click('#themeToggle');
+  await page.selectOption('#themeToggle', 'dark');
   await page.waitForTimeout(400);
   report.theme = await page.evaluate(() => document.documentElement.dataset.theme);
   await page.screenshot({ path: path.join(out, 'results-dark.png'), fullPage: true });
