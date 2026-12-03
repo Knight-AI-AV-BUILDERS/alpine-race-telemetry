@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="application-version" content="0.2.5">
+  <meta name="application-version" content="0.2.6">
   <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
   <title>Kineticus: AI Telemetry</title>
   <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
@@ -158,7 +158,7 @@
           <div id="statsWho" class="seg" role="radiogroup" aria-label="Racer"></div>
           <div id="statsScope" class="seg" role="radiogroup" aria-label="Stats for">
             <button type="button" role="radio" data-scope="run" aria-checked="true">Whole run</button>
-            <button type="button" role="radio" data-scope="clip" aria-checked="false">This clip</button>
+            <button type="button" role="radio" data-scope="clip" aria-checked="false" tabindex="-1">This clip</button>
           </div>
         </div>
         <p id="statsNote" class="stats-note" hidden></p>
@@ -179,9 +179,12 @@
           <div class="slider bare" data-key="at" data-min="0" data-max="2349" data-step="1" data-value="0" data-unit="m"><label for="at">Course point</label></div>
         </div>
         <div class="rate" role="radiogroup" aria-label="Playback speed">
-          <button type="button" data-rate="0.25">¼×</button><button type="button" data-rate="0.5">½×</button><button type="button" data-rate="1" aria-pressed="true">1×</button>
+          <button type="button" role="radio" data-rate="0.25" aria-label="Quarter speed" aria-checked="false" tabindex="-1">¼×</button>
+          <button type="button" role="radio" data-rate="0.5" aria-label="Half speed" aria-checked="false" tabindex="-1">½×</button>
+          <button type="button" role="radio" data-rate="1" aria-label="Normal speed" aria-checked="true">1×</button>
         </div>
       </div>
+      <p id="seekStatus" class="visually-hidden" role="status"></p>
 
       <div class="readout">
         <div class="gapnow"><span id="gapLead"></span><strong id="gapValue">0.00 s</strong><span id="gapWhere"></span></div>
