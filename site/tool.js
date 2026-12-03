@@ -682,7 +682,7 @@ function showResults() {
   const { applied, skipped } = result.cameraDistances;
   const cameraNote = $('cameraDistanceNote');
   const appliedText = applied.length ? `Applied your distance for camera ${applied.join(', ')}.` : '';
-  const skippedText = skipped.length ? `Kineticus kept its video estimates for camera ${skipped.join(', ')}. Check the camera numbers and the distances to the passage points, or clear those entries and run again.` : '';
+  const skippedText = skipped.length ? `Kineticus left out the distance you entered for camera ${skipped.join(', ')}. Check the camera numbers and the distances to the passage points, or clear those entries and run again.` : '';
   cameraNote.hidden = !appliedText && !skippedText;
   cameraNote.textContent = [appliedText, skippedText].filter(Boolean).join(' ');
   $('seekStatus').textContent = '';
