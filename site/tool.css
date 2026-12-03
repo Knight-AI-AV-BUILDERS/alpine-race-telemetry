@@ -139,9 +139,9 @@ h3 { font-weight: 600; font-size: 16px; margin: 22px 0 6px; }
 .drop.over { transform: scale(1.01); }
 .drop.small { padding: 16px; border-radius: 12px; margin: 12px 0; }
 .matrix { display: grid; gap: 6px; margin-top: 18px; overflow-x: auto; padding-bottom: 4px; font-stretch: var(--wide); font-size: 13px; }
-.matrix .row { display: grid; grid-template-columns: 76px repeat(var(--cams), minmax(28px, 1fr)); gap: 6px; align-items: center; }
+.matrix .row { display: grid; grid-template-columns: 94px repeat(var(--cams), minmax(28px, 1fr)); gap: 6px; align-items: center; }
 .matrix .head { color: var(--muted); text-align: center; }
-.matrix .name { font-weight: 600; }
+.matrix .name { font-weight: 600; overflow-wrap: anywhere; }
 .cell { position: relative; height: 28px; border-radius: 8px; background: var(--track); display: grid; place-items: center; overflow: hidden; color: var(--muted); }
 .cell .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--line); transition: width 0.3s; }
 .cell > span { position: relative; }
@@ -282,8 +282,8 @@ th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line
 }
 
 .field { display: block; font-weight: 500; margin: 18px 0 6px; }
-input.text { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-stretch: var(--wide); }
-input.text:focus { border-color: var(--ink); }
+input.text, select.text { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-stretch: var(--wide); }
+input.text:focus, select.text:focus { border-color: var(--ink); }
 
 .demo-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px 10px 14px; border-radius: 999px; border: 1px solid var(--gold); background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; }
 .demo-btn svg { width: 16px; height: 16px; fill: var(--gold); }
