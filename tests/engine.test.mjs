@@ -49,3 +49,18 @@ test('frame gaps near a pan cue reduce export confidence without changing the au
   assert.deepEqual(csv(after).map(row => row[1]), csv(before).map(row => row[1]));
   assert.ok(csv(after).some((row, i) => row[5] === '0.45' && csv(before)[i][5] > row[5]));
 });
+
+test('exports leave out a video hole and retain times covered by another camera', () => {
+  const timecoded = (pos, t0, t1, pictureGaps) => ({ pos, clock: { intercept: 37 + t0, slope: 1 }, survey: {
+    width: 480, pictureGaps, series: [{ t: 0, M: null }, { t: t1 - t0, M: null }],
+  } });
+  const first = timecoded(1, 0, 20, [[4, 8], [14, 18]]);
+  const backup = timecoded(2, 5, 7, []);
+  const last = timecoded(3, 40, 55, []);
+  const course = { length: 1100, startAltitude: 1500, finishAltitude: 1275 };
+  const run = analyse({ A: [first, backup, last] }, course).athletes.A;
+  assert.deepEqual(run.spans, [[0, 4], [5, 7], [8, 14], [18, 20], [40, 54.45]]);
+  const csv = resultsCsv('A', run);
+  assert.doesNotMatch(csv, /^A,00:00:16\.000,/m);
+  assert.match(csv, /^A,00:00:06\.000,/m);
+});

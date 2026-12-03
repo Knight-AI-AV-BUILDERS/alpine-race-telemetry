@@ -81,3 +81,12 @@ test('untimed UTC basis and missing subject position stay explicit in clip stats
   assert.equal(get(stats, 'Frames with a path estimate').value, '0%');
   assert.equal(get(stats, 'Tracker match score').value, '-');
 });
+
+test('clip stats sum only the picture sections that overlap the run', () => {
+  const survey = { series: [{ t: 0, inliers: 90 }, { t: 3, inliers: 90 }, { t: 6, inliers: 90 }, { t: 10, inliers: 90 }],
+    pictureGaps: [[3, 6]] };
+  const stats = clipStats(a, { pos: 5, survey }, { ...course, utcOf: (m) => m + 35 });
+  assert.equal(get(stats, 'Video time in run').value, '7.0 s');
+  assert.equal(get(stats, 'Course covered by video').value, '352 m');
+  assert.equal(get(stats, 'Course covered by video').sub, '2 separate video sections');
+});

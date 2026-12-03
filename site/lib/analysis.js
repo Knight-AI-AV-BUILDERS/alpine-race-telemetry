@@ -2,6 +2,7 @@
 // Inputs only what judges provide: timecoded clips (athlete + POS), course length, start and
 // finish altitude. Calibration constants come from the Beaver Creek training athletes.
 import { placePoints, athleteCurve, priorCurve } from './engine.js';
+import { surveySpans } from './coverage.js';
 
 export const CAL = {
   clockOffsetS: 37.0,          // video timecode minus GPS clock (TAI-UTC) on the organizer data
@@ -122,7 +123,7 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
       // Each gap can affect the smoothed pan anywhere its sample enters the window.
       return [[utc(ps.t[Math.max(0, i - ps.radius)]), utc(ps.t[Math.min(ps.t.length - 1, i + ps.radius)])]];
     });
-    clipInfo[`${c}:${k.pos}`] = { ...k, ps, utc, u0: utc(k.survey.series[0].t), u1: utc(k.survey.series[k.survey.series.length - 1].t),
+    clipInfo[`${c}:${k.pos}`] = { ...k, ps, utc, u1: utc(k.survey.series[k.survey.series.length - 1].t),
       cands: peaks(ps).map((p) => ({ ...p, u: utc(p.t) })), frameGaps };
   }
   // run start and finish from the highest and lowest cameras
@@ -253,7 +254,8 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   codes.forEach((c, i) => {
     const curve = SHAPE ? priorCurve(t[i], x, (u) => models[i].speed(u - start[c]), SHAPE) : athleteCurve(t[i], x);
     const spans = Object.values(clipInfo).filter((ci) => ci.pos !== undefined && clipInfo[`${c}:${ci.pos}`] === ci)
-      .map((ci) => [Math.max(ci.u0, start[c]), Math.min(ci.u1, finish[c])]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+      .flatMap((ci) => surveySpans(ci.survey).map(([a, b]) => [Math.max(ci.utc(a), start[c]), Math.min(ci.utc(b), finish[c])]))
+      .filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
     const merged = [];
     for (const s of spans) { if (merged.length && s[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], s[1]); else merged.push([...s]); }
     const passTimes = t[i].filter(Number.isFinite);

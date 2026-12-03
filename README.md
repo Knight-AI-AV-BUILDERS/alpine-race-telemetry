@@ -113,6 +113,7 @@ Beaver Creek audio timecode is 37 seconds ahead of the GPS clock. The offset mat
 - A camera that sees a racer twice can produce two plausible passage times. The app flags competing passages and lowers confidence nearby. Camera spacing and section speeds can still move materially.
 - The start and finish detector uses video cues calibrated at Beaver Creek. A clip that starts late, ends early, or has a camera operator who pans at a different time can shift those estimates.
 - The audio clock can stay accurate when picture frames are dropped. Widely spaced frames near a timing cue lower confidence in nearby estimates. Use an original export with more frames if available.
+- Playback and CSV coverage skip gaps of more than 0.35 seconds between decoded pictures. If another camera covers the same time, its footage can fill the gap.
 - GPS accuracy has been evaluated on one course and one training session. The final holdout is three athletes from that session, with 24 clips. Accuracy on another race or slope profile remains unmeasured.
 - Processing needs desktop Chrome or Edge with WebCodecs and codecs the device can decode. The supported LTC is continuous 25 fps left-channel audio, independent of the video frame rate. Per-camera clock offsets, complex edits and unsupported codecs require a synchronized source export.
 - WebM playback support depends on the browser codec. VP8 and VP9 with Opus were tested. A single intact Opus track is required for WebM telemetry, and missing audio packets cause the clip to be skipped.
