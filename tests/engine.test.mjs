@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { placePoints, athleteCurve } from '../site/lib/engine.js';
+import { placePoints, anchorCameraDistances, athleteCurve } from '../site/lib/engine.js';
 import { analyse } from '../site/lib/analysis.js';
 import { resultsCsv } from '../site/lib/results.js';
 import { joinPictureGaps, watchFrozenPictures } from '../site/lib/coverage.js';
@@ -18,6 +18,25 @@ test('athleteCurve matches scipy PCHIP value and slope', () => {
     assert.ok(Math.abs(c.value(p) - fx.d[i]) < 0.05, `d ${c.value(p)} vs ${fx.d[i]}`);
     assert.ok(Math.abs(c.slope(p) - fx.sp[i]) < 0.01, `v ${c.slope(p)} vs ${fx.sp[i]}`);
   });
+});
+
+test('a compatible camera distance re-spaces neighbouring estimates and preserves their order', () => {
+  const estimated = [0, 490, 500, 510, 1000];
+  assert.equal(anchorCameraDistances(estimated, [2, 3, 4], {}).points, estimated);
+  const anchored = anchorCameraDistances(estimated, [2, 3, 4], { 3: 519 });
+  assert.deepEqual(anchored.applied, [3]);
+  assert.deepEqual(anchored.skipped, []);
+  assert.equal(anchored.points[2], 519);
+  assert.ok(anchored.points.every((point, i) => i === 0 || point > anchored.points[i - 1]));
+  assert.deepEqual(estimated, [0, 490, 500, 510, 1000]);
+});
+
+test('a conflicting distance or a camera without a unique passage leaves the video placement in use', () => {
+  const estimated = [0, 300, 450, 600, 1000];
+  const anchored = anchorCameraDistances(estimated, [2, 3, 3], { 2: 590, 3: 460, 5: 800 });
+  assert.equal(anchored.points, estimated);
+  assert.deepEqual(anchored.applied, []);
+  assert.deepEqual([...anchored.skipped].sort((a, b) => a - b), [2, 3, 5]);
 });
 
 test('frame gaps near a pan cue reduce export confidence without changing the audio clock', () => {

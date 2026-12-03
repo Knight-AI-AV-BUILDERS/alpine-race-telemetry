@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="application-version" content="0.2.7">
+  <meta name="application-version" content="0.2.8">
   <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
   <title>Kineticus: AI Telemetry</title>
   <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
@@ -128,7 +128,7 @@
           </label>
           <label class="field" for="camDist">Camera distances from the start, if you know them to about 10 m</label>
           <input id="camDist" class="text" type="text" placeholder="1: 50, 2: 610, 3: 740" autocomplete="off" spellcheck="false">
-          <p class="note">From the course map or a GPS watch, camera number then metres. A wrong distance makes the estimate worse, so leave it empty if unsure.</p>
+          <p class="note">Enter the distance along the course from the start to the point where the racer passes the camera. Leave it empty if you are unsure.</p>
           <label class="field" for="finishCamera">Finish camera number</label>
           <input id="finishCamera" class="text" type="number" inputmode="numeric" min="2" max="99" step="1" placeholder="Automatic for POS8">
           <p class="note">Leave blank when camera 8 records the finish. For another layout, enter the last camera only if it shows the finish.</p>
@@ -148,6 +148,7 @@
           <button id="backToSetup" class="secondary" type="button">Change course or videos</button>
         </div>
       </div>
+      <p id="cameraDistanceNote" class="note" role="status" hidden></p>
       <div class="pickers">
         <div class="picker a"><span class="dot" aria-hidden="true"></span><div id="athA" class="chips" role="radiogroup" aria-label="First racer"></div></div>
         <div class="picker b"><span class="dot" aria-hidden="true"></span><div id="athB" class="chips" role="radiogroup" aria-label="Second racer"></div></div>

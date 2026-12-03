@@ -103,7 +103,7 @@ Each draw exported 2,836 rows for the final three racers in both versions. Mean 
 
 ## If you know where the cameras are
 
-Under Advanced you can enter each camera's distance from the start, for example from the course map or a GPS watch. Kineticus then uses those distances instead of estimating them, which is where most of its remaining error comes from. On the six calibration and first-holdout racers, exact camera distances lower the speed error from 8.2 to 6.2 km/h, and distances known to about 10 m give 6.6 km/h. Distances off by 25 m make it much worse (14 km/h), so leave the field empty if unsure. The Beaver Creek accuracy above does not use this: it is video only.
+You can enter measured camera distances under Advanced. Kineticus checks that each distance agrees with a single video course point to within 2% of the course length. It keeps the video estimate when a distance conflicts or there is no matching point. Accepted distances adjust the spacing of the neighbouring estimates. Check the results notice to see which entries need review. The video-only benchmark uses course length and endpoint heights.
 
 ## Timecode clock
 

@@ -1,7 +1,7 @@
 // From surveyed clips to per-athlete distance/speed curves (browser port of lab/pipeline.py).
 // Inputs only what judges provide: timecoded clips (athlete + POS), course length, start and
 // finish altitude. Calibration constants come from the Beaver Creek training athletes.
-import { placePoints, athleteCurve, priorCurve } from './engine.js';
+import { placePoints, anchorCameraDistances, athleteCurve, priorCurve } from './engine.js';
 import { surveySpans } from './coverage.js';
 
 export const CAL = {
@@ -243,14 +243,13 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     const m = median(vn.map((r) => r[k]));
     codes.forEach((c, i) => { if (Number.isFinite(t[i][k])) v[i][k] = m * meanSpeed[i]; });
   }
-  const { x } = placePoints(t, v, L);
-  // camera distances the coach knows (metres from the start) replace the estimated placement
-  const known = course.cameraDistances || {};
-  for (let k = 1; k < K - 1; k++) { const d = Number(known[pointPos[k - 1]]); if (Number.isFinite(d) && d > 0 && d < L) x[k] = d; }
-  for (let k = 1; k < K; k++) x[k] = Math.max(x[k], x[k - 1]);
+  const placement = placePoints(t, v, L);
+  const cameraDistances = anchorCameraDistances(placement.x, pointPos, course.cameraDistances || {});
+  const x = cameraDistances.points;
   const cueCameras = [first, ...pointPos, last];
   const sparse = new Set();
-  const result = { points: x, positions, pointPos, start, finish, ambiguous, athletes: {} };
+  const result = { points: x, positions, pointPos, start, finish, ambiguous,
+    cameraDistances: { applied: cameraDistances.applied, skipped: cameraDistances.skipped }, athletes: {} };
   codes.forEach((c, i) => {
     const curve = SHAPE ? priorCurve(t[i], x, (u) => models[i].speed(u - start[c]), SHAPE) : athleteCurve(t[i], x);
     const spans = Object.values(clipInfo).filter((ci) => ci.pos !== undefined && clipInfo[`${c}:${ci.pos}`] === ci)
@@ -259,7 +258,8 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     const merged = [];
     for (const s of spans) { if (merged.length && s[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], s[1]); else merged.push([...s]); }
     const passTimes = t[i].filter(Number.isFinite);
-    const uncertain = pointPos.flatMap((pos, k) => ambiguous.includes(pos) && Number.isFinite(t[i][k + 1]) ? [t[i][k + 1]] : []);
+    const uncertain = pointPos.flatMap((pos, k) => (ambiguous.includes(pos) || cameraDistances.skipped.includes(pos))
+      && Number.isFinite(t[i][k + 1]) ? [t[i][k + 1]] : []);
     t[i].forEach((u, k) => {
       const pos = cueCameras[k];
       // Include the video cue as well as the estimated endpoint it supports.

@@ -72,6 +72,43 @@ export function placePoints(t, v, L, smooth = 0.05) {
   return { x, scale: sol[unk] };
 }
 
+// A surveyed distance can refine a passage when it is compatible with the video fit.
+// A large mismatch can also mean the camera saw a different location on the course.
+const MAX_CAMERA_DISTANCE_DISAGREEMENT = 0.02;
+
+export function anchorCameraDistances(points, pointPos, distances) {
+  const end = points.length - 1, length = points[end];
+  const tolerance = length * MAX_CAMERA_DISTANCE_DISAGREEMENT;
+  const applied = [], skipped = [], controls = [[0, 0]];
+  const supplied = Object.entries(distances).map(([camera, distance]) => ({
+    camera: Number(camera), index: pointPos.indexOf(Number(camera)) + 1, distance: Number(distance),
+  })).sort((a, b) => a.index - b.index);
+  for (const { camera, index, distance } of supplied) {
+    const [previous, previousDistance] = controls.at(-1);
+    if (!index || index !== pointPos.lastIndexOf(camera) + 1 ||
+        !(distance > previousDistance && distance < length) ||
+        !(points[index] > points[previous] && points[index] < length) ||
+        Math.abs(points[index] - distance) > tolerance) {
+      skipped.push(camera);
+      continue;
+    }
+    controls.push([index, distance]);
+    applied.push(camera);
+  }
+  if (!applied.length) return { points, applied, skipped };
+
+  // Re-space the estimated points between compatible anchors without flattening a section.
+  controls.push([end, length]);
+  const adjusted = [...points];
+  for (let i = 1; i < controls.length; i++) {
+    const [a, from] = controls[i - 1], [b, to] = controls[i];
+    const scale = (to - from) / (points[b] - points[a]);
+    for (let k = a + 1; k < b; k++) adjusted[k] = from + (points[k] - points[a]) * scale;
+    adjusted[b] = to;
+  }
+  return { points: adjusted, applied, skipped };
+}
+
 // Monotone piecewise cubic Hermite interpolation (Fritsch-Carlson), like scipy's PCHIP.
 export function pchip(xs, ys) {
   const n = xs.length;
