@@ -1,17 +1,29 @@
 // Reading coaches' clips in the browser: timecode from the audio, camera motion from the video.
-// Needs the global MP4Box (mp4box.js, loaded by the page) and WebCodecs (Chrome, Edge).
+// MP4/MOV uses MP4Box. WebM uses a separate, locally served demuxer.
 import { clipClock } from './ltc.js';
 import { surveyDemuxed } from './survey-core.js';
 
 export function parseClipName(name) {
   // ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4, e.g. ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4
-  const m = /^([A-Za-z]{3,8})_[A-Za-z0-9_-]*_POS(\d{1,2})\.(mp4|mov)$/i.exec(name);
+  const m = /^([A-Za-z]{3,8})_[A-Za-z0-9_-]*_POS(\d{1,2})\.(mp4|m4v|mov|webm)$/i.exec(name);
   if (m && Number(m[2]) > 0) return { athlete: m[1].toUpperCase(), pos: Number(m[2]) };
   const simple = /^([A-Za-z0-9][A-Za-z0-9 -]{0,39}?)[ _-]+(?:POS|CAM)[ _-]*(\d{1,2})(?:\.[^.]+)?$/i.exec(name);
   return simple && Number(simple[2]) > 0 ? { athlete: simple[1].trim().toUpperCase(), pos: Number(simple[2]) } : null;
 }
 
+export async function videoContainer(file) {
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if (head.length < 12) return null;
+  if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return 'webm';
+  const box = String.fromCharCode(...head.subarray(4, 8));
+  return ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip'].includes(box) ? 'mp4' : null;
+}
+
 export async function readTimecode(file) {
+  if (await videoContainer(file) === 'webm') {
+    const { webmClock } = await import('./webm.js');
+    return webmClock(file);
+  }
   const buf = await file.arrayBuffer();
   const ctx = new OfflineAudioContext(1, 1, 48000);
   let audio;
@@ -51,6 +63,10 @@ function decoderDescription(mp4, trackId) {
 
 // Demux on the main thread (mp4box is a classic script): decoder config plus encoded frames.
 export async function demux(file) {
+  if (await videoContainer(file) === 'webm') {
+    const { demuxWebm } = await import('./webm.js');
+    return demuxWebm(file);
+  }
   if (!globalThis.MP4Box) throw new Error('The video reader could not load. Check your connection and reload Kineticus.');
   const buf = await file.arrayBuffer();
   buf.fileStart = 0;

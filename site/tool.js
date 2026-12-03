@@ -428,7 +428,18 @@ $('run').addEventListener('click', async () => {
       while (queue.length) {
         const c = queue.shift();
         try {
-          c.survey = await surveyClip(c.file, { onProgress: (t) => cellState(c, `${Math.round(t)}s`, Math.min(1, t / 30)) });
+          const survey = await surveyClip(c.file, { onProgress: (t) => cellState(c, `${Math.round(t)}s`, Math.min(1, t / 30)) });
+          const first = survey.series[0].t, last = survey.series.at(-1).t;
+          if (c.clock.from > first + 0.5 || c.clock.to < last - 0.5) {
+            throw new Error('LTC covers only part of this video. Use an original export with timecode throughout.');
+          }
+          if (c.clock.container === 'webm') {
+            const timed = survey.series.filter(({ t }) => t >= c.clock.from && t <= c.clock.to);
+            if (timed.length < 3) throw new Error('The WebM picture and usable audio timecode overlap for too little time.');
+            c.timingTrimmed = timed.length !== survey.series.length;
+            survey.series = timed;
+          }
+          c.survey = survey;
           c.shaky = isShaky(c.survey);
           cellState(c, c.shaky ? '~' : '✓', null, c.shaky ? 'shaky' : 'done');
           if (c.shaky && c.cell) c.cell.title = `${c.file.name}: shaky footage, estimates here are less certain`;
@@ -440,12 +451,6 @@ $('run').addEventListener('click', async () => {
         $('status').textContent = `Measuring camera motion: ${surveyed} of ${usable.length} videos.`;
       }
     }));
-    for (const c of usable.filter((clip) => clip.survey)) {
-      const series = c.survey.series;
-      if (c.clock.from > series[0].t + 0.5 || c.clock.to < series.at(-1).t - 0.5) {
-        c.problem = 'LTC covers only part of this video. Use an original export with timecode throughout.';
-      }
-    }
     const athletes = Object.create(null), selected = new Set(), notes = [];
     const codes = [...new Set(usable.map((c) => c.athlete))];
     for (const code of codes) {
@@ -514,6 +519,7 @@ $('run').addEventListener('click', async () => {
     }
     const omitted = clips.length - selected.size;
     if (omitted) notes.push(`${omitted} ${omitted === 1 ? 'file was' : 'files were'} left out. Return to clip assignments for details.`);
+    if ([...selected].some((c) => c.timingTrimmed)) notes.push('WebM telemetry uses only the picture that overlaps usable audio timecode.');
     notes.push(clockNote || clock.note);
     notes.push('Start and finish use video cues calibrated at Beaver Creek. Camera positions without surveyed distances and all speed values are estimates.');
     if (result.ambiguous.length) notes.push(`More than one passage fits camera ${result.ambiguous.join(', ')}. Distance and speed near these cameras are less certain.`);
@@ -874,7 +880,15 @@ addEventListener('resize', () => { if (result && !playing) update(); });
 
 // ---------- playback ----------
 let rate = 1;
-function loop() { if (!playing) return; update(); requestAnimationFrame(loop); }
+function loop() {
+  if (!playing) return;
+  const v = $('vidA');
+  if (activeA && !v.seeking && v.readyState >= 2) {
+    const end = Math.min(spanOf(activeA)[1], result.athletes[A].finish);
+    if (utcOf(activeA, v.currentTime) >= end) advanceFrom(end);
+  }
+  if (playing) { update(); requestAnimationFrame(loop); }
+}
 function setPlayButton(on) {
   $('play').classList.toggle('playing', on);
   $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
@@ -899,18 +913,23 @@ function pause() {
 $('play').addEventListener('click', () => (playing ? pause() : play()));
 $('vidA').addEventListener('seeked', () => { if (!playing) update(); });
 $('vidB').addEventListener('seeked', () => { if (!playing) update(); });
-$('vidA').addEventListener('ended', () => {
-  // carry on with the next camera that covers the rest of A's run
-  if (!playing || !activeA) return;
-  const u = Math.min(utcOf(activeA, $('vidA').currentTime), spanOf(activeA)[1]);
+function advanceFrom(u) {
   const end = result.athletes[A].finish;
   const next = clipsOf(A).filter((c) => c !== activeA && spanOf(c)[0] < end && spanOf(c)[1] > u + 0.04)
     .sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
-  if (!next || u >= end) { pause(); return; }
+  if (!next || u >= end) {
+    pause();
+    seekTo(result.athletes[A].distance(Math.min(u, end)));
+    return;
+  }
   activeA = next; load($('vidA'), next);
   const handoff = Math.max(u, spanOf(next)[0]);
   here = { uA: handoff, d: result.athletes[A].distance(handoff) };
   setVideoTime($('vidA'), mediaOf(next, handoff), 0.001, true);
+}
+$('vidA').addEventListener('ended', () => {
+  const v = $('vidA');
+  if (playing && activeA && v.ended) advanceFrom(Math.min(utcOf(activeA, v.currentTime), spanOf(activeA)[1]));
 });
 for (const b of document.querySelectorAll('.rate button')) {
   b.addEventListener('click', () => {
