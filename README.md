@@ -64,7 +64,7 @@ Use **Watch the demo** for the recorded run, or **Use Beaver Creek demo** to pro
 4. **Start and finish.** The highest camera holds on the start until the push-off; the run start is a fixed lag after its first pan, cross-checked against its passage. The finish is a fixed lag after the lowest camera's video ends. Both lags were measured on the training racers.
 5. **Placing the shared points.** A gravity and drag model built from the course length and vertical drop gives speeds at the passages, normalised by each racer's own average speed; the points are solved by least squares so every racer's segment lengths agree, with the course length fixed as the last point.
 6. **Curves.** Each racer's distance over time is a monotone cubic curve through their own passage times. Speed is its derivative. Racers are compared at equal distance, never at equal time.
-7. **Following the racer.** In the stretch where a camera follows someone, four keyframes go to Claude. From each confident box (0.6 or more), a median-flow tracker follows the racer frame by frame: a grid of points tracked forward and back, the median shift and scale of the points that agree, with the racer's appearance as a check. A box that starts moving exactly with the background is rejected, so gate poles and fence posts are not mistaken for the racer; through a short occlusion the box coasts and is found again only where the patch moves like the racer. Stretches before each keyframe are filled by tracking backward from it.
+7. **Following the racer.** When AI is on, up to eight keyframes per request go to Claude to locate the skier. A second request can check gaps in the track. The local tracker uses motion and appearance to follow a proposed box, with short gaps shown as faint interpolated paths. The identity marker appears only between accepted AI keyframes in the same uninterrupted footage. Check the video when a path crosses a net, follows another person or continues after the skier leaves view.
 8. **The path.** Every past foot position is kept in the first frame's coordinates and mapped into the current frame through the camera motion, so the line stays on the snow while the camera pans.
 
 ## Accuracy against GPS
@@ -121,7 +121,6 @@ Beaver Creek audio timecode is 37 seconds ahead of the GPS clock. The offset mat
 - GPS accuracy has been evaluated on one course and one training session. The final holdout is three athletes from that session, with 24 clips. Accuracy on another race or slope profile remains unmeasured.
 - Processing needs desktop Chrome or Edge with WebCodecs and codecs the device can decode. The supported LTC is continuous 25 fps left-channel audio, independent of the video frame rate. Per-camera clock offsets, complex edits and unsupported codecs require a synchronized source export.
 - WebM playback support depends on the browser codec. VP8 and VP9 with Opus were tested. A single intact Opus track is required for WebM telemetry, and missing audio packets cause the clip to be skipped.
-- The path is drawn only where the racer is visible; behind trees or safety nets it fades and resumes.
 
 ## Repository
 

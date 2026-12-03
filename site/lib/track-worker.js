@@ -143,6 +143,7 @@ async function track({ t0, t1, seeds = [], fallbackT = null, width = 640 }, prog
       box: has ? norm(rec.box) : null,
       c: has ? Number(rec.c.toFixed(3)) : 0,
       src: has ? rec.source : null,
+      ...(seeded?.source === 'ai' ? { anchor: true } : {}),
       ...(rec && rec.why ? { why: rec.why } : {}),
     });
     if (!has || rec.source === 'coast') {

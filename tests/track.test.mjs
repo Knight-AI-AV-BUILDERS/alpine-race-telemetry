@@ -75,7 +75,7 @@ test('gaps in the path are bridged smoothly and the ends fade instead of popping
 test('long occlusions leave a gap and motion estimates never draw a skier marker', () => {
   const t = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
   const track = (src) => prepareTrail({ frames: t.map((v, i) => ({
-    t: v, box: [0.1 + v * 0.4, 0.2, 0.03, 0.05], c: 0.8, src: i < 3 || i > 7 ? src : 'coast',
+    t: v, box: [0.1 + v * 0.4, 0.2, 0.03, 0.05], c: 0.8, src: i < 3 || i > 7 ? src : 'coast', anchor: i === 0 || i === 2,
   })) });
   const rect = { x: 0, y: 0, w: 800, h: 450 };
   const calls = [];
@@ -94,6 +94,28 @@ test('long occlusions leave a gap and motion estimates never draw a skier marker
   calls.length = 0;
   assert.ok(drawTrail(g, rect, ai, 0.1, { label }));
   assert.ok(calls.includes('ellipse') && calls.includes('fillText'));
+});
+
+test('AI markers stay between direct keyframes within the same uninterrupted footage', () => {
+  const frames = [0, 0.02, 0.04, 0.06, 0.08, 1.02, 1.04, 1.06].map((t, i) => ({
+    t, box: [0.2 + t * 0.25, 0.3, 0.04, 0.05], c: 0.9, src: 'ai', anchor: i === 1 || i === 3 || i === 6,
+  }));
+  const trail = prepareTrail({ frames });
+  const rect = { x: 0, y: 0, w: 640, h: 360 };
+  const markers = [];
+  const canvas = new Proxy({}, { get(_, key) {
+    if (key === 'createLinearGradient') return () => ({ addColorStop() {} });
+    if (key === 'measureText') return () => ({ width: 60 });
+    return () => { if (key === 'ellipse') markers.push(key); };
+  } });
+  for (const t of [0, 0.07, 0.08, 1.02, 1.06]) {
+    assert.ok(drawTrail(canvas, rect, trail, t, { label: { text: 'Skier' } }));
+    assert.equal(markers.length, 0, `no identity marker at ${t}`);
+  }
+  for (const t of [0.02, 0.05, 0.06, 1.04]) {
+    assert.ok(drawTrail(canvas, rect, trail, t, { label: { text: 'Skier' } }));
+  }
+  assert.equal(markers.length, 4);
 });
 
 test('a hole between pictures breaks smoothing, trail drawing and camera transforms', () => {
