@@ -1,4 +1,4 @@
-import { parseClipName } from './media.js';
+import { parseClipName, videoContainer } from './media.js';
 
 export function assignment(athlete, pos) {
   const name = athlete.trim().replace(/\s+/g, ' ').toUpperCase();
@@ -9,10 +9,8 @@ export function assignment(athlete, pos) {
 
 export async function fileKind(file) {
   if (file.size < 12) return 'invalid';
-  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  const box = String.fromCharCode(...head.subarray(4, 8));
-  if (['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip'].includes(box)) return 'movie';
-  if (/\.(mp4|m4v|mov)$/i.test(file.name)) return 'invalid';
+  if (await videoContainer(file)) return 'movie';
+  if (/\.(mp4|m4v|mov|webm)$/i.test(file.name)) return 'invalid';
   return 'other';
 }
 
@@ -34,7 +32,7 @@ export async function sameFile(a, b) {
 }
 
 export const isBeaverCreekName = (name) =>
-  /^[A-Z]{6}_251203_BEAVERCREEK_DH_GJNKJ2_POS[1-8]\.(mp4|mov)$/i.test(name);
+  /^[A-Z]{6}_251203_BEAVERCREEK_DH_GJNKJ2_POS[1-8]\.(mp4|m4v|mov|webm)$/i.test(name);
 
 export function placeClocks(clips) {
   // Unwrap midnight per racer in camera order. LTC alone cannot identify the recording date.

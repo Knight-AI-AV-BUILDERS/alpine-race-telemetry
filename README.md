@@ -14,7 +14,7 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 
 1. Open the site in a current desktop Chrome or Edge (WebCodecs is required).
 2. Enter the course length, start altitude and finish altitude. Exact camera distances and GPS are optional and can stay empty for judging.
-3. Add original camera MP4 or MOV clips with 25 fps LTC on the left audio channel. Videos with organizer names such as `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4` are assigned automatically. For other names, open **Clip assignments** and enter a racer and camera number. Use camera 1 for the start and camera 8 for the finish. If the course has a different camera layout, set **Finish camera number** under **Advanced** to the camera that recorded the finish.
+3. Add original MP4, MOV or WebM clips with 25 fps LTC on the left audio channel. WebM requires one video track and one continuous Opus audio track. Videos with organizer names such as `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4` are assigned automatically. For other names, open **Clip assignments** and enter a racer and camera number. Use camera 1 for the start and camera 8 for the finish. If the course has a different camera layout, set **Finish camera number** under **Advanced** to the camera that recorded the finish.
 4. For new organizer footage, the default follows the starter pack's UTC specification. Choose **Known offset** if your event clock differs, or **Unknown** to leave UTC blank. The Beaver Creek files use their own 37-second correction. Select **Analyse the race**.
 5. Pick two racers, press play or scrub to a course point. The video overlay shows estimated speed and elapsed time, the chart shows both speeds and the running gap, and the coaching summary highlights supported sections. Per-racer CSVs and applied assumptions are under **For judges and analysts**.
 
@@ -40,6 +40,7 @@ Use **Watch the demo** for the recorded run, or **Use Beaver Creek demo** to pro
 | UTC basis for the audio | Unknown leaves UTC blank. Relative timing still requires all contributing cameras to share the same clock. |
 | Start or finish footage | The racer needs a usable start and finish clip to export run telemetry. Other racers in the same batch can still finish. |
 | Unsupported container or codec | Browser-decodable clips can be previewed. To calculate telemetry, use a continuous H.264 MP4 export with the original LTC audio preserved. |
+| Gaps in WebM audio timing | Preview the clip or export a continuous version with the original left-channel LTC. WebM telemetry uses only picture that overlaps usable timecode. |
 | A steady camera | Flags shaky footage per camera and says estimates there are less certain. |
 | Claude (switched off, offline, or the monthly AI budget reached) | Finds the racer from motion instead (the patch that does not move with the background) and says so on screen. |
 | Camera distances | Estimated from the race times; enter them under Advanced if you know them to about 10 m. |
@@ -113,6 +114,7 @@ Beaver Creek audio timecode is 37 seconds ahead of the GPS clock. The offset mat
 - The start and finish detector uses video cues calibrated at Beaver Creek. A clip that starts late, ends early, or has a camera operator who pans at a different time can shift those estimates.
 - GPS accuracy has been evaluated on one course and one training session. The final holdout is three athletes from that session, with 24 clips. Accuracy on another race or slope profile remains unmeasured.
 - Processing needs desktop Chrome or Edge with WebCodecs and codecs the device can decode. The supported LTC is continuous 25 fps left-channel audio, independent of the video frame rate. Per-camera clock offsets, complex edits and unsupported codecs require a synchronized source export.
+- WebM playback support depends on the browser codec. VP8 and VP9 with Opus were tested. A single intact Opus track is required for WebM telemetry, and missing audio packets cause the clip to be skipped.
 - The path is drawn only where the racer is visible; behind trees or safety nets it fades and resumes.
 
 ## Repository
@@ -120,5 +122,7 @@ Beaver Creek audio timecode is 37 seconds ahead of the GPS clock. The offset mat
 - `site/`: the deployed page and its modules (`site/lib/`: timecode, camera motion, analysis, tracking, path drawing, results, coaching summary).
 - `functions/api/identify.js`: the Pages Function that asks Claude where the racer is, with the spending guard.
 - `tests/`: unit tests (`npm test`) and headless-browser checks on real videos.
+- To reproduce the synthetic timing fixtures, run `node tests/browser/run-webm-clock.mjs <output-directory>` with Chrome, FFmpeg and Playwright installed. Use `FFMPEG_PATH` and `PLAYWRIGHT_CORE` to point to local installations when needed.
+- `site/vendor/`: locally served WebM demuxer built with `npm run build:webm`. The bundled Mediabunny code is covered by the included MPL-2.0 license. [Exact Mediabunny source package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.5.tgz)
 - `lab/`: the offline Python prototypes used to develop and score the method. Organizer footage and GPS are not included.
 - `BRANDING.md`: sources and rules for the Knight AI+AV, Cloudflare and U.S. Ski & Snowboard names and marks.

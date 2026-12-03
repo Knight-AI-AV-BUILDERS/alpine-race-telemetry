@@ -1,13 +1,18 @@
 {
   "name": "alpine-race-telemetry",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Video-only alpine race telemetry for coaching review",
   "scripts": {
-    "test": "node --test tests/model.test.cjs tests/ltc.test.mjs tests/engine.test.mjs tests/flow.test.mjs tests/summary.test.mjs tests/gps.test.mjs tests/track.test.mjs tests/identify.test.mjs tests/stats.test.mjs tests/intake.test.mjs"
+    "build:webm": "node tools/build-webm-vendor.mjs",
+    "test": "node --test tests/model.test.cjs tests/ltc.test.mjs tests/engine.test.mjs tests/flow.test.mjs tests/summary.test.mjs tests/gps.test.mjs tests/track.test.mjs tests/identify.test.mjs tests/stats.test.mjs tests/intake.test.mjs tests/webm.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "mediabunny": "1.66.5"
   }
 }
