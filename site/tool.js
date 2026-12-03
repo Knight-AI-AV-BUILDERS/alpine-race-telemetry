@@ -518,7 +518,6 @@ $('run').addEventListener('click', async () => {
       $('status').textContent = 'Check the optional camera distances. Enter metres from the start, in increasing camera order, inside the course length.';
       return;
     }
-    if (Object.keys(cameraDistances).length) notes.push(`Camera distances you entered were used for camera ${Object.keys(cameraDistances).join(', ')}.`);
     const course = { length: L, startAltitude: dropFor(L), finishAltitude: 0, cameraDistances };
     if (!(course.startAltitude < course.length)) {
       $('status').textContent = 'The estimated course length is shorter than the vertical drop. Enter the measured course length.';
@@ -680,6 +679,12 @@ function showResults() {
   }));
   $('assumptions').textContent = result.notes.join(' ');
   $('results').hidden = false;
+  const { applied, skipped } = result.cameraDistances;
+  const cameraNote = $('cameraDistanceNote');
+  const appliedText = applied.length ? `Applied your distance for camera ${applied.join(', ')}.` : '';
+  const skippedText = skipped.length ? `Kineticus kept its video estimates for camera ${skipped.join(', ')}. Check the camera numbers and the distances to the passage points, or clear those entries and run again.` : '';
+  cameraNote.hidden = !appliedText && !skippedText;
+  cameraNote.textContent = [appliedText, skippedText].filter(Boolean).join(' ');
   $('seekStatus').textContent = '';
   refresh();
 }
