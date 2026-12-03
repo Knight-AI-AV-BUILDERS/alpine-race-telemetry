@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { placePoints, athleteCurve } from '../site/lib/engine.js';
 import { analyse } from '../site/lib/analysis.js';
 import { resultsCsv } from '../site/lib/results.js';
+import { joinPictureGaps, watchFrozenPictures } from '../site/lib/coverage.js';
 const fx = JSON.parse(readFileSync(new URL('./engine-fixture.json', import.meta.url)));
 test('placePoints matches the Python engine on synthetic data', () => {
   const { x, scale } = placePoints(fx.t, fx.v, fx.L);
@@ -63,4 +64,41 @@ test('exports leave out a video hole and retain times covered by another camera'
   const csv = resultsCsv('A', run);
   assert.doesNotMatch(csv, /^A,00:00:16\.000,/m);
   assert.match(csv, /^A,00:00:06\.000,/m);
+});
+
+test('a long repeated picture with small compression changes has missing coverage', () => {
+  const detector = watchFrozenPictures();
+  const still = new Uint8ClampedArray(40 * 30 * 4).fill(145);
+  assert.equal(detector.observe(1, still, 40), null);
+  for (let i = 1; i <= 10; i++) {
+    const picture = still.slice();
+    picture[i * 4] += 3;
+    assert.equal(detector.observe(1 + i * 0.06, picture, 40), null);
+  }
+  assert.deepEqual(detector.observe(1.66, still.map(value => value + 50), 40), [1, 1.66]);
+  assert.equal(detector.finish(), null);
+  assert.deepEqual(joinPictureGaps([[1.66, 2.4], [1, 1.66], [3, 4]]), [[1, 2.4], [3, 4]]);
+});
+
+test('local movement and gradual scene changes do not look like repeated pictures', () => {
+  for (const movement of ['small subject', 'slow change']) {
+    const detector = watchFrozenPictures();
+    for (let i = 0; i < 16; i++) {
+      const picture = new Uint8ClampedArray(80 * 60 * 4).fill(145);
+      if (movement === 'small subject') picture.fill(158, (i * 4 + 80) * 4, (i * 4 + 84) * 4);
+      else picture.fill(145 + i);
+      assert.equal(detector.observe(i * 0.06, picture, 80), null);
+    }
+    assert.equal(detector.finish(), null);
+  }
+});
+
+test('a brief repeated frame run does not create a coverage gap', () => {
+  const detector = watchFrozenPictures();
+  const picture = new Uint8ClampedArray(20 * 20 * 4).fill(170);
+  detector.observe(0, picture, 20);
+  detector.observe(0.12, picture, 20);
+  detector.observe(0.24, picture, 20);
+  assert.equal(detector.observe(0.32, picture.map(value => value - 50), 20), null);
+  assert.equal(detector.finish(), null);
 });

@@ -6,16 +6,19 @@ import { makeTracker, motionSeed, invAffine } from './track-core.js';
 import { MAX_PICTURE_STEP_S } from './coverage.js';
 
 let demuxed = null;
+let pictureGaps = [];
 
 // Decode frames with presentation time in [t0, t1], starting from the last key frame before t0.
 async function decodeWindow(d, t0, t1, onFrame) {
   let start = 0;
   for (let i = 0; i < d.chunks.length; i++) if (d.chunks[i].key && d.chunks[i].ts <= t0 * 1e6) start = i;
-  let err = null;
+  let err = null, gapIndex = 0;
   const decoder = new VideoDecoder({
     output: (f) => {
       const t = f.timestamp / 1e6;
       if (t < t0 - 1e-4 || t > t1 + 1e-4 || err) { f.close(); return; }
+      while (gapIndex < pictureGaps.length && t >= pictureGaps[gapIndex][1]) gapIndex++;
+      if (gapIndex < pictureGaps.length && t > pictureGaps[gapIndex][0]) { f.close(); return; }
       try { onFrame(f, t); } catch (e) { err = e; } finally { f.close(); }
     },
     error: (e) => { err = e; },
@@ -156,7 +159,11 @@ async function track({ t0, t1, seeds = [], fallbackT = null, width = 640 }, prog
 self.onmessage = async (e) => {
   const { cmd, id } = e.data;
   try {
-    if (cmd === 'load') { demuxed = e.data.demuxed; self.postMessage({ id, ok: true }); }
+    if (cmd === 'load') {
+      demuxed = e.data.demuxed;
+      pictureGaps = e.data.pictureGaps ?? [];
+      self.postMessage({ id, ok: true });
+    }
     else if (cmd === 'grab') self.postMessage({ id, shots: await grab(e.data) });
     else if (cmd === 'track') self.postMessage({ id, track: await track(e.data, (t) => self.postMessage({ id, progress: t })) });
     else throw new Error(`unknown command ${cmd}`);
