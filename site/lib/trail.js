@@ -69,11 +69,16 @@ export function bridgeGaps(raw, t, { maxGap = MAX_PICTURE_STEP_S, ext = 0.12 } =
 // athlete's smoothed foot point and box size in world coordinates.
 export function prepareTrail(track, { sigma = 3.5 } = {}) {
   const fr = track.frames, n = fr.length, W = new Array(n), starts = new Array(n), boundaries = [0];
+  const anchorRanges = new Map();
   const t = fr.map((f) => f.t);
   for (let i = 0; i < n; i++) {
     if (i > 0 && t[i] - t[i - 1] > MAX_PICTURE_STEP_S) boundaries.push(i);
     starts[i] = boundaries.at(-1);
     W[i] = i === starts[i] ? I : after(W[i - 1], fr[i].M ? invAffine(fr[i].M) : I);
+    if (fr[i].anchor && fr[i].src === 'ai' && fr[i].box) {
+      const range = anchorRanges.get(starts[i]);
+      anchorRanges.set(starts[i], [range?.[0] ?? t[i], t[i]]);
+    }
   }
   // W[i] maps frame i into the first frame of its uninterrupted section.
   const raw = fr.map((f, i) => {
@@ -86,7 +91,7 @@ export function prepareTrail(track, { sigma = 3.5 } = {}) {
     const end = boundaries[i + 1] ?? n;
     return smoothRuns(bridgeGaps(raw.slice(start, end), t.slice(start, end)), sigma);
   });
-  return { t, W, S, starts, sources, aspect: track.aspect || 9 / 16 };
+  return { t, W, S, starts, sources, anchorRanges, aspect: track.aspect || 9 / 16 };
 }
 
 // Colour helpers: '#rrggbb' or 'rgb(...)' with an alpha.
@@ -196,7 +201,9 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
   }
   const srcA = trail.sources[at.i], srcB = trail.sources[at.j];
   const source = at.f <= 1e-4 ? srcA : at.f >= 1 - 1e-4 ? srcB : srcA === srcB ? srcA : null;
-  const anchored = source === 'ai';
+  // A propagated box outside directly observed AI keyframes is only a tentative path.
+  const anchorRange = trail.anchorRanges.get(trail.starts[at.i]);
+  const anchored = source === 'ai' && anchorRange && t >= anchorRange[0] - 1e-4 && t <= anchorRange[1] + 1e-4;
   // Smoothing also touches the alpha, so clamp the faded interval separately.
   const ha = Math.max(0, Math.min(anchored ? 1 : source ? 0.55 : 0.32, head[5]));
   if (ha <= 0.01) return null;
