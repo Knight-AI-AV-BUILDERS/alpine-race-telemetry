@@ -11,6 +11,7 @@
   --a: #c8102e;
   --b: #2f6fcf;
   --focus: #e8a317;
+  --alert: #a32439;
   --scene-snow-top: #ffffff;
   --scene-snow: #e7edf4;
   --veil: rgba(243, 245, 248, 0.55);
@@ -24,14 +25,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #070e18; --surface: #0d1726; --ink: #edf1f7; --muted: #8e9cae; --line: #1d2b3d; --track: #17253a;
-    --a: #ea4a5e; --b: #5e9cf3; --scene-snow-top: #1a2a40; --scene-snow: #0d1726; --veil: rgba(7, 14, 24, 0.6);
+    --a: #ea4a5e; --b: #5e9cf3; --alert: #ff9ba8; --scene-snow-top: #1a2a40; --scene-snow: #0d1726; --veil: rgba(7, 14, 24, 0.6);
     --lift: 0 30px 80px -40px rgba(0, 0, 0, 0.8); color-scheme: dark; --gold: #d0b060;
   }
 }
 :root[data-theme="dark"] {
   --gold: #d0b060;
   --bg: #070e18; --surface: #0d1726; --ink: #edf1f7; --muted: #8e9cae; --line: #1d2b3d; --track: #17253a;
-  --a: #ea4a5e; --b: #5e9cf3; --scene-snow-top: #1a2a40; --scene-snow: #0d1726; --veil: rgba(7, 14, 24, 0.6);
+  --a: #ea4a5e; --b: #5e9cf3; --alert: #ff9ba8; --scene-snow-top: #1a2a40; --scene-snow: #0d1726; --veil: rgba(7, 14, 24, 0.6);
   --lift: 0 30px 80px -40px rgba(0, 0, 0, 0.8); color-scheme: dark;
 }
 
@@ -39,7 +40,7 @@
 [hidden] { display: none !important; }
 html { background: var(--bg); }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
 [tabindex="-1"]:focus { outline: none; }
 img { display: block; }
@@ -56,14 +57,25 @@ code { font-size: 0.8em; background: var(--track); padding: 1px 5px; border-radi
 .top-actions { display: flex; align-items: center; gap: 6px; }
 button.quiet { background: none; border: 0; padding: 8px 10px; color: var(--muted); cursor: pointer; border-radius: 8px; }
 button.quiet:hover { color: var(--ink); }
-button.icon { width: 40px; height: 40px; display: grid; place-items: center; background: none; border: 1px solid var(--line); border-radius: 50%; cursor: pointer; color: var(--ink); }
-button.icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-button.icon .moon { display: none; }
-:root[data-theme="dark"] button.icon .sun { display: none; }
-:root[data-theme="dark"] button.icon .moon { display: block; fill: currentColor; stroke: none; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) button.icon .sun { display: none; }
-  :root:not([data-theme="light"]) button.icon .moon { display: block; fill: currentColor; stroke: none; }
+.theme-control { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.theme-control select { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px; color: var(--ink); background: var(--surface); cursor: pointer; }
+.judge-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 24px; font-size: 14px; }
+.judge-links a { color: var(--ink); text-underline-offset: 4px; }
+.clip-list { display: grid; gap: 10px; margin-top: 14px; }
+.clip-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(88px, 0.6fr) 78px auto; align-items: end; gap: 8px; padding: 12px; background: var(--bg); border-radius: 10px; border: 1px solid var(--line); }
+.clip-name { align-self: center; overflow-wrap: anywhere; font-size: 14px; }
+.clip-row label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.clip-row input { min-width: 0; width: 100%; }
+.clip-row .secondary, .clip-preview .secondary { padding: 6px 12px; font-size: 13px; }
+.clip-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.clip-message { grid-column: 1 / -1; font-size: 13px; color: var(--muted); margin: 0; }
+.clip-message[data-error="true"], .file-issues { color: var(--alert); }
+.file-issues { overflow-wrap: anywhere; font-size: 14px; padding-inline-start: 22px; }
+.clip-preview video { display: block; width: min(100%, 500px); margin: 10px 0; background: #070e18; }
+@media (max-width: 560px) {
+  .clip-row { grid-template-columns: minmax(0, 1fr) 80px; }
+  .clip-name, .clip-actions { grid-column: 1 / -1; }
+  .theme-control { gap: 4px; }
 }
 
 main { max-width: 1120px; margin: 0 auto; padding: 8px 16px 72px; }

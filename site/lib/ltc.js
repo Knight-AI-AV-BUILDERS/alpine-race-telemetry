@@ -57,7 +57,7 @@ export function decodeSamples(x, sampleRate, fps = 25) {
       const seconds = bcd(w, 16, 4) + 10 * bcd(w, 24, 3);
       const minutes = bcd(w, 32, 4) + 10 * bcd(w, 40, 3);
       const hours = bcd(w, 48, 4) + 10 * bcd(w, 56, 2);
-      if (frames <= 29 && seconds <= 59 && minutes <= 59 && hours <= 23)
+      if (frames < fps && !w[10] && seconds <= 59 && minutes <= 59 && hours <= 23)
         words.push({ hours, minutes, seconds, frames, startSample: starts[s] });
     }
     k += 80;
@@ -79,20 +79,35 @@ function linfit(x, y) {
 // Media time (s) -> timecode seconds of day, fitted robustly over every decoded word.
 export function clipClock(samples, sampleRate, audioStart = 0, fps = 25) {
   const words = decodeSamples(samples, sampleRate, fps);
-  if (words.length < 10) throw new Error(`Only ${words.length} timecode words found in the left audio channel.`);
-  let tm = words.map((w) => audioStart + w.startSample / sampleRate);
-  let tu = words.map((w) => secondsOfDay(w, fps));
-  let f = linfit(tm, tu);
-  const keep = tm.map((t, i) => Math.abs(tu[i] - (f.slope * t + f.intercept)) < 0.5 / fps);
-  tm = tm.filter((_, i) => keep[i]); tu = tu.filter((_, i) => keep[i]);
-  f = linfit(tm, tu);
+  const fail = () => { throw new Error('No continuous 25 fps LTC found in the left audio channel.'); };
+  if (words.length < 10) fail();
+  const times = words.map((w) => audioStart + w.startSample / sampleRate);
+  const origin = secondsOfDay(words[0], fps) - times[0];
+  const days = 86400;
+  const utc = words.map((w, i) => {
+    const t = secondsOfDay(w, fps);
+    return t + days * Math.round((origin + times[i] - t) / days);
+  });
+  const offsets = utc.map((u, i) => u - times[i]).sort((a, b) => a - b);
+  const middle = offsets[offsets.length >> 1];
+  const ids = times.map((_, i) => i).filter((i) => Math.abs(utc[i] - times[i] - middle) < 0.5 / fps);
+  const tm = ids.map((i) => times[i]), tu = ids.map((i) => utc[i]);
+  // Some camera encoders corrupt isolated frames. Require dominant agreement, a stable
+  // clock fit, and (at intake) usable audio coverage near both video boundaries.
+  if (tm.length < 10 || tm.length < 0.75 * words.length || tm.at(-1) - tm[0] < 0.35) fail();
+  const f = linfit(tm, tu);
+  if (!Number.isFinite(f.slope) || Math.abs(f.slope - 1) > 0.003) fail();
   let maxRes = 0;
   for (let i = 0; i < tm.length; i++) maxRes = Math.max(maxRes, Math.abs(tu[i] - (f.slope * tm[i] + f.intercept)));
+  if (maxRes >= 0.5 / fps) fail();
   return { ...f, words: tm.length, residualMs: maxRes * 1000, first: label(words[0]), last: label(words[words.length - 1]),
+    from: tm[0], to: tm.at(-1),
     utc: (t) => f.intercept + f.slope * t };
 }
 
 export function fmtUtc(s) {
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const dayMs = 86400000;
+  const ms = ((Math.round(s * 1000) % dayMs) + dayMs) % dayMs;
+  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, sec = (ms % 60000) / 1000;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${sec.toFixed(3).padStart(6, '0')}`;
 }

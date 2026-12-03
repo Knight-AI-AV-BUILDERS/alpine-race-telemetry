@@ -1,5 +1,6 @@
-import { parseClipName, readTimecode, surveyClip } from './lib/media.js';
-import { analyse, CAL } from './lib/analysis.js';
+import { readTimecode, surveyClip } from './lib/media.js';
+import { assignment, clipEntry, fileKind, isBeaverCreekName, placeClocks, sameFile } from './lib/intake.js';
+import { analyse, CAL, panSeries } from './lib/analysis.js';
 import { resultsCsv } from './lib/results.js';
 import { compare, coachingSummary, timeAtDistance } from './lib/summary.js';
 import { parseGpsCsv, detectClockOffset, scoreAgainstGps } from './lib/gps.js';
@@ -9,6 +10,8 @@ import { prepareTrail, drawTrail, contentRect, videoClock } from './lib/trail.js
 
 const $ = (id) => document.getElementById(id);
 const clips = [];   // { file, athlete, pos, cell, clock, survey, track, trail }
+let intakeBusy = false, running = false, demoLoading = false;
+let previewUrl = '';
 const gps = {};     // code -> parsed GPS (optional)
 let result = null, rows = [], A = null, B = null, playing = false, activeA = null, activeB = null;
 let here = { d: 0, uA: NaN };   // current course point when racer A has no footage there
@@ -24,7 +27,7 @@ for (const el of document.querySelectorAll('.slider[data-key]')) {
   const key = el.dataset.key, unit = el.dataset.unit;
   const box = document.createElement('div'); box.className = 'box';
   const num = document.createElement('input');
-  Object.assign(num, { type: 'number', id: key, min: el.dataset.min, max: el.dataset.max, step: el.dataset.step, value: el.dataset.value, inputMode: 'decimal' });
+  Object.assign(num, { type: 'number', id: key, min: el.dataset.min, max: el.dataset.max, step: el.dataset.step, value: el.dataset.value, inputMode: 'decimal', required: true });
   const u = document.createElement('span'); u.textContent = unit;
   box.append(num, u);
   const range = document.createElement('input');
@@ -92,7 +95,8 @@ function useCourse(c) {
     const v = c[k];
     if (Number.isFinite(v)) { setUnknown(k, false); sliders[k].set(v); } else setUnknown(k, true);
   }
-  if (c.cameras) $('camDist').value = c.cameras;
+  $('camDist').value = c.cameras || '';
+  $('finishCamera').value = c.finishCamera || '';
   drawCourses(c.name);
 }
 function drawCourses(active = null) {
@@ -119,35 +123,139 @@ $('saveCourse').addEventListener('click', () => {
   const c = { name };
   for (const k of ['length', 'startAlt', 'finishAlt']) if (!unknown[k]) c[k] = sliders[k].get();
   if ($('camDist').value.trim()) c.cameras = $('camDist').value.trim();
+  if ($('finishCamera').value) c.finishCamera = $('finishCamera').value;
   const list = store.get().filter((s) => s.name !== name);
   list.push(c);
   $('saveNote').textContent = store.set(list) ? `Saved. ${name} is now under Your courses on the first step.` : 'This browser would not save it. Private windows often block saving.';
   drawCourses(name);
 });
 drawCourses('Beaver Creek');
-$('backToSetup').addEventListener('click', () => { pause(); $('results').hidden = true; $('onboard').hidden = false; go(3); scrollTo({ top: 0 }); });
+$('backToSetup').addEventListener('click', () => {
+  pause();
+  for (const c of trackQueue.splice(0)) c.trackJob = false;
+  load($('vidA'), null); load($('vidB'), null);
+  activeA = null; activeB = null;
+  $('results').hidden = true; $('onboard').hidden = false; go(3); scrollTo({ top: 0 });
+});
 
 // ---------- videos ----------
-function addFiles(list) {
-  let skipped = 0;
-  for (const file of list) {
-    const p = parseClipName(file.name);
-    if (!p) { skipped++; continue; }
-    if (clips.some((c) => c.file.name === file.name)) continue;
-    clips.push({ file, ...p });
+async function addFiles(list) {
+  if (intakeBusy || running) return;
+  intakeBusy = true;
+  updateRunButton();
+  const issues = $('intakeIssues');
+  issues.replaceChildren();
+  let added = 0;
+  try {
+    for (const file of list) {
+      let message;
+      try {
+        const kind = await fileKind(file);
+        if (kind === 'invalid') message = 'Empty or unreadable video. Try the original camera export.';
+        else {
+          const candidates = clips.filter((c) => c.file.size === file.size);
+          for (const c of candidates) {
+            if (await sameFile(c.file, file)) { message = 'Duplicate of a clip already added.'; break; }
+          }
+          if (!message) {
+            const entry = clipEntry(file, kind);
+            clips.push(entry); drawClip(entry); added++;
+          }
+        }
+      } catch { message = 'The browser could not read this file. Copy it locally and try again.'; }
+      if (message) issues.append(Object.assign(document.createElement('li'), { textContent: `${file.name}. ${message}` }));
+    }
+  } finally {
+    intakeBusy = false;
+    issues.hidden = !issues.childElementCount;
+    $('status').textContent = added ? `${added} ${added === 1 ? 'file added' : 'files added'}.` : 'No new files added.';
+    syncAssignments();
   }
-  clips.sort((a, b) => a.athlete.localeCompare(b.athlete) || a.pos - b.pos);
+}
+
+function closePreview() {
+  const video = $('previewVideo');
+  video.pause(); video.removeAttribute('src'); video.load();
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = '';
+  $('clipPreview').hidden = true;
+}
+$('closePreview').addEventListener('click', closePreview);
+$('previewVideo').addEventListener('error', () => {
+  if (previewUrl) $('previewTitle').textContent = 'This browser cannot play the clip. Try the original file or export H.264 MP4 with the LTC audio preserved.';
+});
+function drawClip(c) {
+  const row = Object.assign(document.createElement('div'), { className: 'clip-row' });
+  const input = (label, value, settings, onInput) => {
+    const el = document.createElement('label');
+    const control = Object.assign(document.createElement('input'), { className: 'text', value, ...settings });
+    control.setAttribute('aria-label', `${label} for ${c.file.name}`);
+    el.append(label, control);
+    control.addEventListener('input', () => { onInput(control.value); syncAssignments(); });
+    return el;
+  };
+  const who = input('Racer', c.nameInput, { type: 'text', maxLength: 40 }, (v) => { c.nameInput = v; });
+  const where = input('Camera', c.posInput, { type: 'number', min: 1, max: 99, step: 1, inputMode: 'numeric' }, (v) => { c.posInput = v; });
+  who.hidden = where.hidden = c.kind !== 'movie';
+  const preview = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary', textContent: 'Preview' });
+  preview.setAttribute('aria-label', `Preview ${c.file.name}`);
+  preview.addEventListener('click', () => {
+    closePreview();
+    previewUrl = URL.createObjectURL(c.file);
+    $('previewTitle').textContent = c.file.name;
+    $('previewVideo').src = previewUrl;
+    $('clipPreview').hidden = false;
+    $('closePreview').focus();
+  });
+  const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'secondary', textContent: 'Remove' });
+  remove.setAttribute('aria-label', `Remove ${c.file.name}`);
+  remove.addEventListener('click', () => {
+    closePreview();
+    clips.splice(clips.indexOf(c), 1);
+    row.remove(); syncAssignments(); $('files').focus();
+  });
+  const actions = Object.assign(document.createElement('div'), { className: 'clip-actions' });
+  actions.append(preview, remove);
+  c.message = Object.assign(document.createElement('p'), { className: 'clip-message' });
+  row.append(Object.assign(document.createElement('strong'), { className: 'clip-name', textContent: c.file.name }), who, where, actions, c.message);
+  $('clipList').append(row);
+}
+const assignedClips = () => clips.filter((c) => c.kind === 'movie' && c.athlete && !c.conflict);
+function updateRunButton() {
+  const busy = intakeBusy || running || demoLoading;
+  $('files').disabled = busy;
+  $('run').disabled = busy || !assignedClips().length;
+  $('clipList').querySelectorAll('button, input').forEach((el) => { el.disabled = busy; });
+  document.querySelectorAll('button[data-demo]').forEach((el) => { el.disabled = busy; });
+}
+function syncAssignments() {
+  const counts = new Map();
+  for (const c of clips) {
+    const p = assignment(c.nameInput, c.posInput);
+    c.athlete = p?.athlete; c.pos = p?.pos; c.key = p ? JSON.stringify([p.athlete, p.pos]) : '';
+    if (c.key && c.kind === 'movie') counts.set(c.key, (counts.get(c.key) || 0) + 1);
+  }
+  for (const c of clips) {
+    c.conflict = counts.get(c.key) > 1;
+    const message = c.kind !== 'movie' ? 'Preview only if your browser can play it. For telemetry, export H.264 MP4 with the original left-channel LTC.'
+      : c.conflict ? 'Two clips have this racer and camera. Change the assignment or remove one.'
+        : !c.athlete ? 'Enter a racer and a camera number from 1 to 99.' : c.problem || (c.survey ? 'Camera motion ready.' : '');
+    c.message.textContent = message; c.message.hidden = !message;
+    c.message.dataset.error = String(Boolean(c.conflict || c.problem || !c.athlete));
+  }
+  const ready = assignedClips();
+  $('clipDetails').hidden = !clips.length;
+  $('clipSummary').textContent = `Clip assignments (${ready.length} of ${clips.length} assigned)`;
+  if (clips.some((c) => !ready.includes(c) || c.problem)) $('clipDetails').open = true;
   drawMatrix();
-  const n = new Set(clips.map((c) => c.athlete)).size;
-  $('run').disabled = n < 1;
-  $('status').textContent = clips.length
-    ? `${clips.length} video${clips.length === 1 ? '' : 's'} from ${n} racer${n === 1 ? '' : 's'}.${skipped ? ` ${skipped} file${skipped === 1 ? '' : 's'} skipped: the name must end in _POS and the camera number.` : ''}`
-    : 'Kineticus reads the racer and the camera from the file name, so it needs names like ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4.';
+  showClock();
+  updateRunButton();
 }
 
 function drawMatrix() {
-  const m = $('matrix'), athletes = [...new Set(clips.map((c) => c.athlete))], cams = [...new Set(clips.map((c) => c.pos))].sort((a, b) => a - b);
-  m.hidden = clips.length === 0;
+  const ready = assignedClips();
+  const m = $('matrix'), athletes = [...new Set(ready.map((c) => c.athlete))], cams = [...new Set(ready.map((c) => c.pos))].sort((a, b) => a - b);
+  m.hidden = ready.length === 0;
   m.style.setProperty('--cams', cams.length);
   const head = document.createElement('div'); head.className = 'row';
   head.append(Object.assign(document.createElement('span'), { className: 'head', textContent: 'Camera' }), ...cams.map((p) => Object.assign(document.createElement('span'), { className: 'head', textContent: String(p) })));
@@ -155,11 +263,16 @@ function drawMatrix() {
     const r = document.createElement('div'); r.className = 'row';
     r.append(Object.assign(document.createElement('span'), { className: 'name', textContent: code }));
     for (const p of cams) {
-      const c = clips.find((x) => x.athlete === code && x.pos === p), cell = document.createElement('span');
+      const c = ready.find((x) => x.athlete === code && x.pos === p), cell = document.createElement('span');
       cell.className = 'cell';
       cell.append(Object.assign(document.createElement('i'), { className: 'fill' }), document.createElement('span'));
-      cell.lastChild.textContent = c ? (c.survey ? '✓' : '') : '';
-      if (c) { c.cell = cell; cell.title = c.file.name; if (c.survey) cell.classList.add('done'); } else cell.title = 'No video';
+      cell.lastChild.textContent = c?.problem ? '!' : c?.survey ? '✓' : '';
+      if (c) {
+        c.cell = cell;
+        cell.title = c.problem ? `${c.file.name}. ${c.problem}` : c.file.name;
+        if (c.problem) cell.classList.add('error');
+        else if (c.survey) cell.classList.add('done');
+      } else cell.title = 'No video';
       r.append(cell);
     }
     return r;
@@ -173,12 +286,36 @@ const cellState = (c, text, frac = null, cls = null) => {
   for (const k of ['done', 'error', 'shaky']) c.cell.classList.toggle(k, cls === k);
 };
 
-$('files').addEventListener('change', (e) => addFiles(e.target.files));
+$('files').addEventListener('change', (e) => {
+  const files = [...e.target.files]; e.target.value = ''; void addFiles(files);
+});
+
+function clockSettings() {
+  const basis = $('clockBasis').value;
+  const ready = assignedClips();
+  const beaver = basis === 'beaver' || (basis === 'auto' && ready.length && ready.every((c) => isBeaverCreekName(c.file.name)));
+  if (beaver) return { offset: 37, known: true, note: 'Beaver Creek clock correction applied. Audio LTC runs 37 s ahead of UTC.' };
+  if (basis === 'offset') return { offset: sliders.offset.get(), known: true, note: `User-supplied timecode offset applied (${sliders.offset.get()} s).` };
+  if (basis === 'unknown') return { offset: 0, known: false, note: 'Clock basis unknown. CSV UTC is blank. Camera alignment requires a shared audio clock.' };
+  return { offset: 0, known: true, note: 'Audio LTC treated as UTC under the event clock specification. Choose Unknown if your event has not confirmed its clock.' };
+}
+function showClock() {
+  $('clockOffset').hidden = $('clockBasis').value !== 'offset';
+  $('clockHint').textContent = clockSettings().note;
+}
+$('clockBasis').addEventListener('change', showClock);
+sliders.offset.listeners.push(showClock);
+showClock();
 
 // One click: the Beaver Creek course, two racers' videos from this site, then the analysis.
 async function startDemo() {
-  const buttons = document.querySelectorAll('[data-demo]');
-  buttons.forEach((b) => { b.disabled = true; });
+  if (clips.length) {
+    go(3);
+    $('status').textContent = 'Your footage is already loaded. The recorded demo is available under Watch the demo.';
+    return;
+  }
+  demoLoading = true;
+  updateRunButton();
   try {
     go(3);
     const man = await (await fetch('demo-clips/manifest.json', { cache: 'no-cache' })).json();
@@ -201,16 +338,20 @@ async function startDemo() {
       }
     }));
     $('meterFill').style.width = '0';
-    addFiles(files);
-    $('run').click();
+    $('clockBasis').value = 'beaver';
+    $('finishCamera').value = '8';
+    $('camDist').value = '';
+    $('useAi').checked = false;
+    await addFiles(files);
   } catch (err) {
     $('status').textContent = `The demo could not load: ${err.message}`;
-  } finally { buttons.forEach((b) => { b.disabled = false; }); }
+  } finally { demoLoading = false; updateRunButton(); }
+  if (clips.length) $('run').click();
 }
 document.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', startDemo));
 $('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
 $('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
-$('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); addFiles(e.dataTransfer.files); });
+$('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); if (!demoLoading) void addFiles([...e.dataTransfer.files]); });
 $('gpsFiles').addEventListener('change', async (e) => {
   for (const f of e.target.files) {
     try { const g = parseGpsCsv(await f.text()); if (g.code) gps[g.code] = g; } catch (err) { $('status').textContent = `${f.name}: ${err.message}`; return; }
@@ -234,27 +375,53 @@ const isShaky = (survey) => median(survey.series.map((s) => s.inliers)) < 25;
 
 // ---------- analysis ----------
 $('run').addEventListener('click', async () => {
-  $('run').disabled = true;
-  const cal = { ...CAL, clockOffsetS: sliders.offset.get() };
-  const total = clips.length * 2;
+  if (running || !assignedClips().length) return;
+  const badInput = ['length', 'startAlt', 'finishAlt'].some((k) => !unknown[k] && !sliders[k].num.checkValidity());
+  let L = sliders.length.get();
+  const knownDrop = sliders.startAlt.get() - sliders.finishAlt.get();
+  if (badInput || (!unknown.length && !(L > 0)) || (!heightUnknown() && (!(knownDrop > 0) || (!unknown.length && knownDrop >= L)))) {
+    $('status').textContent = 'Check the course values. The start must be higher than the finish, and the vertical drop must be shorter than the course.';
+    return;
+  }
+  const clock = clockSettings();
+  if ($('clockBasis').value === 'offset' && (!sliders.offset.num.value || !sliders.offset.num.checkValidity())) {
+    $('status').textContent = 'Enter a valid timecode offset or choose Unknown.';
+    return;
+  }
+  if (!$('finishCamera').checkValidity()) {
+    $('status').textContent = 'Enter a finish camera number from 2 to 99.';
+    return;
+  }
+  const finishPos = Number($('finishCamera').value || 8);
+  const available = assignedClips();
+  const cal = { ...CAL, clockOffsetS: clock.offset };
+  const useAi = $('useAi').checked;
+  const courseMissing = { length: unknown.length, height: heightUnknown() };
+  const manualDistances = $('camDist').value;
+  const total = available.length * 2;
+  running = true;
+  closePreview();
+  $('onboard').setAttribute('aria-busy', 'true');
+  updateRunButton();
   let done = 0;
   const tickMeter = () => { $('meterFill').style.width = `${Math.round((100 * done) / total)}%`; };
   try {
     $('status').textContent = 'Reading the timecode in each video.';
-    for (const c of clips) {
-      if (!c.clock && !c.noClock) {
+    for (const c of available) {
+      c.problem = '';
+      if (!c.clock) {
         try { c.clock = await readTimecode(c.file); }
-        catch { c.noClock = true; cellState(c, '!', null, 'error'); if (c.cell) c.cell.title = `${c.file.name}: no timecode found on the audio track`; }
+        catch (err) { c.problem = err.message; }
       }
       done++; tickMeter();
     }
-    const usable = clips.filter((c) => c.clock);
+    const usable = available.filter((c) => c.clock);
     if (!usable.length) {
-      $('status').textContent = 'None of these videos has a timecode track, so the cameras cannot be lined up in time. Kineticus needs the timecode that race cameras record on the audio track.';
+      $('status').textContent = 'No usable audio timecode. You can preview the clips below. Race timing and CSV export need a shared LTC clock.';
       return;
     }
     const queue = usable.filter((c) => !c.survey);
-    done += clips.length - queue.length; tickMeter();
+    done += available.length - queue.length; tickMeter();
     const lanes = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
     let surveyed = usable.length - queue.length;
     await Promise.all(Array.from({ length: lanes }, async () => {
@@ -265,52 +432,112 @@ $('run').addEventListener('click', async () => {
           c.shaky = isShaky(c.survey);
           cellState(c, c.shaky ? '~' : '✓', null, c.shaky ? 'shaky' : 'done');
           if (c.shaky && c.cell) c.cell.title = `${c.file.name}: shaky footage, estimates here are less certain`;
-        } catch (err) { cellState(c, '!', null, 'error'); if (c.cell) c.cell.title = `${c.file.name}: ${err.message}`; }
+        } catch (err) {
+          c.problem = err.message;
+          cellState(c, '!', null, 'error');
+        }
         done++; surveyed++; tickMeter();
         $('status').textContent = `Measuring camera motion: ${surveyed} of ${usable.length} videos.`;
       }
     }));
-    const athletes = {};
-    for (const c of clips.filter((x) => x.survey)) (athletes[c.athlete] ||= []).push({ pos: c.pos, clock: c.clock, survey: c.survey });
-    if (!Object.keys(athletes).length) { $('status').textContent = 'Kineticus could not read any of these videos. Try MP4 files from the race cameras.'; return; }
+    for (const c of usable.filter((clip) => clip.survey)) {
+      const series = c.survey.series;
+      if (c.clock.from > series[0].t + 0.5 || c.clock.to < series.at(-1).t - 0.5) {
+        c.problem = 'LTC covers only part of this video. Use an original export with timecode throughout.';
+      }
+    }
+    const athletes = Object.create(null), selected = new Set(), notes = [];
+    const codes = [...new Set(usable.map((c) => c.athlete))];
+    for (const code of codes) {
+      const surveyedClips = usable.filter((c) => c.athlete === code && c.survey && !c.problem && c.pos <= finishPos);
+      const timeline = placeClocks(surveyedClips);
+      const first = timeline.find((e) => e.clip.pos === 1), last = timeline.find((e) => e.clip.pos === finishPos);
+      if (!first || !last || last.end <= first.start || !panSeries(first.clip.survey).pan.some((v) => v >= CAL.panOnsetThreshold)) {
+        notes.push(`${code} left out. Timing needs an ordered start clip with visible camera motion and a finish clip.`);
+        continue;
+      }
+      if (timeline.some((e, i) => i > 0 && e.end < timeline[i - 1].start)) {
+        notes.push(`${code} left out. Camera timecodes run backwards. Check the camera numbers and synchronization.`);
+        continue;
+      }
+      athletes[code] = timeline.map(({ clip, intercept }) => {
+        clip.raceClock = { ...clip.clock, intercept };
+        selected.add(clip);
+        return { pos: clip.pos, clock: clip.raceClock, survey: clip.survey };
+      });
+    }
+    if (!Object.keys(athletes).length) {
+      $('status').textContent = notes.join(' ') || 'No complete race footage could be decoded. Preview the clips and check the file messages below.';
+      return;
+    }
 
     // missing course facts: estimate them, and say so
-    const notes = [];
-    let L = sliders.length.get();
-    const dropFor = (len) => (heightUnknown() ? Math.round(TYPICAL_GRADIENT * len) : sliders.startAlt.get() - sliders.finishAlt.get());
-    if (unknown.length) {
+    const dropFor = (len) => courseMissing.height ? Math.round(TYPICAL_GRADIENT * len) : knownDrop;
+    if (courseMissing.length) {
       const probe = analyse(athletes, { length: 2500, startAltitude: dropFor(2500), finishAltitude: 0 }, { cal });
       const T = median(Object.values(probe.athletes).map((a) => a.finish - a.start));
-      L = Number.isFinite(T) && T > 20 ? Math.round((T * TYPICAL_SPEED) / 10) * 10 : 2500;
+      if (!(T > 20)) {
+        $('status').textContent = 'There is too little timed footage to estimate course length. Enter the length or add the start and finish clips.';
+        return;
+      }
+      L = Math.round((T * TYPICAL_SPEED) / 10) * 10;
       notes.push(`Course length estimated at ${L.toLocaleString('en-US')} m from a median run time of ${T.toFixed(1)} s at a typical Downhill average of 90 km/h, so every distance is an estimate.`);
     }
-    if (heightUnknown()) notes.push(`Vertical drop assumed from a typical Downhill gradient of ${Math.round(TYPICAL_GRADIENT * 100)}%, so speeds between cameras are less certain.`);
-    if (clips.some((c) => c.shaky)) notes.push(`Shaky footage from ${[...new Set(clips.filter((c) => c.shaky).map((c) => `camera ${c.pos}`))].join(', ')}: estimates there are less certain.`);
-    const cameraDistances = parseCameraDistances($('camDist').value, L);
+    if (courseMissing.height) notes.push(`Vertical drop assumed from a typical Downhill gradient of ${Math.round(TYPICAL_GRADIENT * 100)}%, so speeds between cameras are less certain.`);
+    const shaky = [...selected].filter((c) => c.shaky);
+    if (shaky.length) notes.push(`Shaky footage from ${[...new Set(shaky.map((c) => `camera ${c.pos}`))].join(', ')}. Estimates there are less certain.`);
+    const cameraDistances = parseCameraDistances(manualDistances, L);
+    const distances = Object.values(cameraDistances);
+    if (distances.some((distance, i) => i && distance <= distances[i - 1]) || (manualDistances.trim() && !distances.length)) {
+      $('status').textContent = 'Check the optional camera distances. Enter metres from the start, in increasing camera order, inside the course length.';
+      return;
+    }
     if (Object.keys(cameraDistances).length) notes.push(`Camera distances you entered were used for camera ${Object.keys(cameraDistances).join(', ')}.`);
     const course = { length: L, startAltitude: dropFor(L), finishAltitude: 0, cameraDistances };
+    if (!(course.startAltitude < course.length)) {
+      $('status').textContent = 'The estimated course length is shorter than the vertical drop. Enter the measured course length.';
+      return;
+    }
     result = analyse(athletes, course, { cal });
     const withGps = Object.fromEntries(Object.entries(gps).filter(([c]) => result.athletes[c]));
     let clockNote = '';
+    let utcKnown = clock.known;
     if (Object.keys(withGps).length) {
       const det = detectClockOffset(result, withGps, cal.clockOffsetS);
       if (Number.isFinite(det.offset)) {
         cal.clockOffsetS = Math.round(det.offset * 1000) / 1000;
         sliders.offset.set(cal.clockOffsetS, true);
         result = analyse(athletes, course, { cal });
+        utcKnown = true;
         clockNote = `Timecode clock offset measured from ${det.samples} start and finish times: ${cal.clockOffsetS.toFixed(3)} s, applied.`;
       }
     }
-    result.course = course; result.cal = cal; result.notes = notes;
+    const omitted = clips.length - selected.size;
+    if (omitted) notes.push(`${omitted} ${omitted === 1 ? 'file was' : 'files were'} left out. Return to clip assignments for details.`);
+    notes.push(clockNote || clock.note);
+    notes.push('Start and finish use video cues calibrated at Beaver Creek. Camera positions without surveyed distances and all speed values are estimates.');
+    if (result.ambiguous.length) notes.push(`More than one passage fits camera ${result.ambiguous.join(', ')}. Distance and speed near these cameras are less certain.`);
+    for (const run of Object.values(result.athletes)) {
+      const confidence = run.confidence;
+      const cap = courseMissing.length || courseMissing.height ? 0.45 : 1;
+      run.confidence = (u) => Math.min(cap, confidence(u));
+    }
+    result.course = course; result.cal = cal; result.notes = notes; result.selected = selected;
+    result.utcKnown = utcKnown; result.useAi = useAi; result.courseMissing = courseMissing;
     showGpsCheck(withGps, clockNote);
     $('status').textContent = 'Done.';
     $('onboard').hidden = true;
     showResults();
     scrollTo({ top: 0 });
-    $('results').querySelector('h1').focus({ preventScroll: true });
+    const heading = $('results').querySelector('h1');
+    heading.tabIndex = -1; heading.focus({ preventScroll: true });
   } catch (err) {
     $('status').textContent = `Kineticus could not analyse these videos: ${err.message}`;
-  } finally { $('run').disabled = false; }
+  } finally {
+    running = false;
+    $('onboard').removeAttribute('aria-busy');
+    syncAssignments();
+  }
 });
 
 function showGpsCheck(withGps, note) {
@@ -340,7 +567,7 @@ function pumpTracks() {
     const c = trackQueue.shift();
     trackLanes++;
     showTracking();
-    trackClip(c.file, c.survey, { hint: 'a downhill ski racer', useAi: $('useAi').checked })
+    trackClip(c.file, c.survey, { hint: 'a downhill ski racer', useAi: result.useAi })
       .then((t) => { c.track = t; c.trail = prepareTrail(t); if (t.ai) aiState = t.ai.used ? 'on' : t.ai.reason; })
       .catch(() => { c.track = null; })
       .finally(() => { trackLanes--; showTracking(); pumpTracks(); if (!playing) update(); });
@@ -367,41 +594,59 @@ function chips(container, codes, current, onPick) {
 function showResults() {
   const codes = Object.keys(result.athletes);
   A = codes.includes(A) ? A : codes[0];
-  B = codes.includes(B) && B !== A ? B : codes[Math.min(1, codes.length - 1)];
+  B = codes.includes(B) && B !== A ? B : codes.find((c) => c !== A) || null;
+  if (!B) statsWho = 'A';
+  $('results').querySelector('h1').textContent = B ? 'Compare two racers' : 'Review the run';
+  $('athB').closest('.picker').hidden = !B;
+  $('vidB').closest('figure').hidden = !B;
   sliders.at.setMax(Math.round(result.course.length));
+  $('downloads').querySelectorAll('a').forEach((a) => URL.revokeObjectURL(a.href));
   $('downloads').replaceChildren(...codes.map((c) => {
-    const url = URL.createObjectURL(new Blob([resultsCsv(c, result.athletes[c], { clockOffsetS: result.cal.clockOffsetS })], { type: 'text/csv' }));
-    return Object.assign(document.createElement('a'), { href: url, download: `${c}_results.csv`, textContent: `${c}_results.csv` });
+    const url = URL.createObjectURL(new Blob([resultsCsv(c, result.athletes[c], { clockOffsetS: result.cal.clockOffsetS, utcKnown: result.utcKnown })], { type: 'text/csv' }));
+    return Object.assign(document.createElement('a'), { href: url, download: `${c.replace(/[<>:"/\\|?*]/g, '_')}_results.csv`, textContent: `${c}_results.csv` });
   }));
   $('assumptions').textContent = result.notes.join(' ');
   $('results').hidden = false;
   refresh();
 }
 
-const clipsOf = (code) => clips.filter((c) => c.athlete === code && c.survey);
-const utcOf = (c, media) => c.clock.intercept + c.clock.slope * media - result.cal.clockOffsetS;
-const mediaOf = (c, utc) => (utc + result.cal.clockOffsetS - c.clock.intercept) / c.clock.slope;
+const clipsOf = (code) => [...result.selected].filter((c) => c.athlete === code);
+const utcOf = (c, media) => c.raceClock.intercept + c.raceClock.slope * media - result.cal.clockOffsetS;
+const mediaOf = (c, utc) => (utc + result.cal.clockOffsetS - c.raceClock.intercept) / c.raceClock.slope;
 const spanOf = (c) => { const s = c.survey.series; return [utcOf(c, s[0].t), utcOf(c, s[s.length - 1].t)]; };
 const margin = (c, u) => Math.min(u - spanOf(c)[0], spanOf(c)[1] - u);
 function clipCovering(code, u, prefer) {
   const cs = clipsOf(code).filter((c) => margin(c, u) >= 0);
   return cs.find((c) => prefer && c.pos === prefer.pos) || cs.sort((x, y) => margin(y, u) - margin(x, u))[0] || null;
 }
+const videoFiles = new WeakMap();
 function load(video, c) {
-  if (video.dataset.name === (c ? c.file.name : '')) return;
-  if (video.src) URL.revokeObjectURL(video.src);
-  video.src = c ? URL.createObjectURL(c.file) : '';
-  video.dataset.name = c ? c.file.name : '';
+  if (videoFiles.get(video) === c) return;
+  if (video.hasAttribute('src')) URL.revokeObjectURL(video.src);
+  video.onloadedmetadata = null;
+  if (c) video.src = URL.createObjectURL(c.file);
+  else { video.removeAttribute('src'); video.load(); }
+  videoFiles.set(video, c);
+}
+function setVideoTime(video, time, tolerance = 0.02, autoplay = false) {
+  const apply = () => {
+    if (Math.abs(video.currentTime - time) > tolerance) video.currentTime = Math.max(0, time);
+    if (autoplay && playing && video.paused) video.play().catch(() => {});
+  };
+  if (video.readyState >= 1) apply();
+  else video.onloadedmetadata = apply;
 }
 
 function refresh() {
   const codes = Object.keys(result.athletes);
-  chips($('athA'), codes, A, (c) => { A = c; if (B === A) B = codes.find((x) => x !== A) || A; refresh(); });
-  chips($('athB'), codes, B, (c) => { B = c; if (A === B) A = codes.find((x) => x !== B) || B; refresh(); });
-  rows = compare(result.athletes[A], result.athletes[B], result.course.length);
+  pause();
+  chips($('athA'), codes, A, (c) => { A = c; if (B === A) B = codes.find((x) => x !== A); refresh(); });
+  chips($('athB'), codes, B, (c) => { B = c; if (A === B) A = codes.find((x) => x !== B); refresh(); });
+  rows = B ? compare(result.athletes[A], result.athletes[B], result.course.length) : [];
   gapRows.clear();
   const edges = [0, ...result.points.slice(1, -1), result.course.length];
-  $('summary').replaceChildren(...coachingSummary(A, B, rows, edges).map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  const summary = B ? coachingSummary(A, B, rows, edges) : ['Add a second racer to compare speed and time gain or loss.'];
+  $('summary').replaceChildren(...summary.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   const a = result.athletes[A], first = a.passages.slice(1, -1).find(Number.isFinite);
   seekTo(Number.isFinite(first) ? a.distance(first) : 0);
   wantTracks([A, B], [activeA, activeB]);
@@ -414,10 +659,7 @@ function seekTo(d) {
   activeA = clipCovering(A, uA, activeA);
   here = { d, uA };
   load($('vidA'), activeA);
-  if (activeA) {
-    const v = $('vidA'), t = Math.max(0, mediaOf(activeA, uA));
-    if (v.readyState >= 1) v.currentTime = t; else v.addEventListener('loadedmetadata', () => { v.currentTime = t; }, { once: true });
-  }
+  if (activeA) setVideoTime($('vidA'), mediaOf(activeA, uA));
   update(d, uA);
 }
 sliders.at.listeners.push((d) => { pause(); seekTo(d); });
@@ -429,33 +671,40 @@ const fmtM = (m) => `${Math.round(m).toLocaleString('en-US')} m`;
 function update(dHint = null, uHint = null) {
   if (!result) return;
   const a = result.athletes[A], b = result.athletes[B];
-  const uA = uHint ?? (activeA ? utcOf(activeA, $('vidA').currentTime) : here.uA);
-  const d = dHint ?? (activeA ? a.distance(uA) : here.d);
+  const canRead = activeA && $('vidA').readyState >= 1;
+  const uA = uHint ?? (canRead ? utcOf(activeA, $('vidA').currentTime) : here.uA);
+  const d = dHint ?? (canRead ? a.distance(uA) : here.d);
   if (!Number.isFinite(d)) return;
   sliders.at.set(Math.round(d), true);
-  const uB = timeAtDistance(b, d);
+  const uB = b ? timeAtDistance(b, d) : NaN;
   let gap = NaN;
-  if (Number.isFinite(uB)) {
-    activeB = clipCovering(B, uB, activeA) || null;
-    load($('vidB'), activeB);
-    const vb = $('vidB');
-    if (activeB && vb.readyState >= 1) {
-      const want = mediaOf(activeB, uB);
-      if (Math.abs(vb.currentTime - want) > (playing ? 0.15 : 0.02)) vb.currentTime = want;
-      if (playing && vb.paused) vb.play().catch(() => {});   // a seek can interrupt play(); harmless
+  const vb = $('vidB');
+  activeB = Number.isFinite(uB) ? clipCovering(B, uB, activeA) : null;
+  load(vb, activeB);
+  if (activeB) {
+    if (playing) {
+      const ratio = a.speed(uA) / b.speed(uB);
+      vb.playbackRate = Number.isFinite(ratio) ? Math.min(2, Math.max(0.125, rate * ratio)) : rate;
     }
-    gap = (uB - b.start) - (uA - a.start);
+    setVideoTime(vb, mediaOf(activeB, uB), playing ? 0.10 : 0.02, playing);
+    if (activeA) gap = (uB - b.start) - (uA - a.start);
   }
-  $('capA').textContent = activeA ? `${A}, camera ${activeA.pos}` : `${A}: no video at ${fmtM(d)}`;
-  $('capB').textContent = activeB ? `${B}, camera ${activeB.pos}` : `${B}: no video at ${fmtM(d)}`;
+  const caption = (code, clip, run, u) => clip
+    ? `${code}, camera ${clip.pos} · ${(run.speed(u) * 3.6).toFixed(0)} km/h · ${(u - run.start).toFixed(2)} s estimated`
+    : `${code}: no video at ${fmtM(d)}`;
+  $('capA').textContent = caption(A, activeA, a, uA);
+  if (B) $('capB').textContent = caption(B, activeB, b, uB);
   $('gapLead').textContent = !Number.isFinite(gap) ? '' : Math.abs(gap) < 0.005 ? 'Level' : `${gap > 0 ? A : B} ahead by`;
   $('gapValue').textContent = Number.isFinite(gap) ? `${Math.abs(gap).toFixed(2)} s` : '-';
   $('gapValue').style.color = !Number.isFinite(gap) || Math.abs(gap) < 0.005 ? css('--ink') : gap > 0 ? css('--a') : css('--b');
-  $('gapWhere').textContent = `at ${fmtM(d)}${unknown.length ? ' (estimated)' : ''}`;
+  const faster = Number.isFinite(gap) ? (a.speed(uA) - b.speed(uB)) * 3.6 : NaN;
+  $('gapWhere').textContent = Number.isFinite(faster)
+    ? `At ${fmtM(d)} · ${Math.abs(faster) < 0.5 ? 'similar speed' : `${faster > 0 ? A : B} about ${Math.abs(faster).toFixed(0)} km/h faster`}`
+    : (B ? `Shared video unavailable at ${fmtM(d)}` : `At ${fmtM(d)}`);
   overlay($('ovA'), A, a, uA, css('--a'), activeA, $('vidA'), clockA);
-  overlay($('ovB'), B, b, uB, css('--b'), activeB, $('vidB'), clockB);
+  if (B) overlay($('ovB'), B, b, uB, css('--b'), activeB, vb, clockB);
   // where B is at the same race time as A: the gap shown as a distance on the course
-  drawStrip(d, b.distance(b.start + (uA - a.start)));
+  drawStrip(d, b ? b.distance(b.start + (uA - a.start)) : NaN);
   drawChart(d);
   renderStats();
 }
@@ -472,7 +721,7 @@ function renderStats(force = false) {
   if (!force && key === statsKey) return;
   statsKey = key;
   const seg = (b, on) => b.setAttribute('aria-checked', String(on));
-  const who = A === B ? [['A', A]] : [['A', A], ['B', B]];
+  const who = B ? [['A', A], ['B', B]] : [['A', A]];
   $('statsWho').replaceChildren(...who.map(([w, c]) => {
     const b = Object.assign(document.createElement('button'), { type: 'button', textContent: c, className: w === 'A' ? 'a' : 'b' });
     b.setAttribute('role', 'radio'); seg(b, w === statsWho);
@@ -488,15 +737,15 @@ function renderStats(force = false) {
     let gaps = null;
     if (other && other !== code) {
       const k = `${code}>${other}`;
-      if (!gapRows.has(k)) gapRows.set(k, compare(a, result.athletes[other], L));
+      if (!gapRows.has(k)) gapRows.set(k, compare(a, result.athletes[other], L).filter((r) => r.seen));
       gaps = gapRows.get(k);
     }
     list = runStats(a, { length: L, drop: result.course.startAltitude - result.course.finishAltitude, ...geo, rows: gaps, other: other !== code ? other : '' });
   } else if (clip) {
     list = clipStats(a, clip, { utcOf: (m) => utcOf(clip, m), ...geo, tracking });
   } else notes.push(`No video of ${code} at this point on the course. Scrub or play to a camera to see its clip.`);
-  if (unknown.length) notes.push('Distances are estimates, because the course length was not entered.');
-  if (heightUnknown() && statsScope === 'run') notes.push('Vertical speed assumes a typical Downhill gradient.');
+  if (result.courseMissing.length) notes.push('Distances use an estimated course length.');
+  if (result.courseMissing.height && statsScope === 'run') notes.push('Vertical speed assumes a typical Downhill gradient.');
   $('statsNote').hidden = !notes.length;
   $('statsNote').textContent = notes.join(' ');
   $('statGrid').replaceChildren(...list.map((s) => {
@@ -541,21 +790,21 @@ function overlay(canvas, code, a, u, col, clip, video, clock) {
   const w = (canvas.width = canvas.clientWidth * devicePixelRatio), h = (canvas.height = canvas.clientHeight * devicePixelRatio);
   const s = devicePixelRatio * Math.max(0.62, Math.min(1, canvas.clientWidth / 560));   // smaller on a phone
   const g = canvas.getContext('2d'); g.clearRect(0, 0, w, h);
-  if (!Number.isFinite(u)) return;
+  if (!clip || !Number.isFinite(u)) return;
   const v = a.speed(u) * 3.6, d = a.distance(u), near = a.confidence(u) > 0.6;
   if (!Number.isFinite(v)) return;
   const font = css('--font');
   if (clip && clip.trail && video.readyState >= 2)
     drawTrail(g, contentRect(video, w, h), clip.trail, clock(), { color: col, scale: s, label: { text: `${code}  ${v.toFixed(0)} km/h`, font: `600 ${12 * s}px ${font}` } });
   // race clock in the corner: time big, distance small
-  const x = 14 * s, y = h - 64 * s, bw = 176 * s, bh = 50 * s;
+  const x = 12 * s, y = h - 66 * s, bw = 220 * s, bh = 54 * s;
   g.fillStyle = 'rgba(8,16,28,0.62)';
   g.beginPath(); g.roundRect(x, y, bw, bh, 12 * s); g.fill();
   g.fillStyle = col; g.fillRect(x, y + 12 * s, 3 * s, bh - 24 * s);
   g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
-  g.font = `600 ${24 * s}px ${font}`; g.fillText(`${(u - a.start).toFixed(2)} s`, x + 14 * s, y + 31 * s);
+  g.font = `600 ${20 * s}px ${font}`; g.fillText(`${(u - a.start).toFixed(2)} s · ${v.toFixed(0)} km/h`, x + 12 * s, y + 28 * s);
   g.font = `400 ${11.5 * s}px ${font}`; g.fillStyle = 'rgba(255,255,255,0.75)';
-  g.fillText(`${fmtM(d)}${near ? '' : ', between cameras'}`, x + 14 * s, y + 44 * s);
+  g.fillText(`${fmtM(d)} · ${near ? 'estimated' : 'lower confidence'}`, x + 12 * s, y + 44 * s);
 }
 
 function drawStrip(d, dB) {
@@ -638,11 +887,16 @@ $('vidA').addEventListener('seeked', () => { if (!playing) update(); });
 $('vidB').addEventListener('seeked', () => { if (!playing) update(); });
 $('vidA').addEventListener('ended', () => {
   // carry on with the next camera that covers the rest of A's run
-  const u = utcOf(activeA, $('vidA').currentTime) + 0.05;
-  const next = clipsOf(A).filter((c) => spanOf(c)[1] > u).sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
-  if (!next || !playing) { pause(); return; }
+  if (!playing || !activeA) return;
+  const u = Math.min(utcOf(activeA, $('vidA').currentTime), spanOf(activeA)[1]);
+  const end = result.athletes[A].finish;
+  const next = clipsOf(A).filter((c) => c !== activeA && spanOf(c)[0] < end && spanOf(c)[1] > u + 0.04)
+    .sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
+  if (!next || u >= end) { pause(); return; }
   activeA = next; load($('vidA'), next);
-  $('vidA').addEventListener('loadedmetadata', () => { $('vidA').currentTime = Math.max(0, mediaOf(next, Math.max(u, spanOf(next)[0]))); $('vidA').play().catch(() => {}); }, { once: true });
+  const handoff = Math.max(u, spanOf(next)[0]);
+  here = { uA: handoff, d: result.athletes[A].distance(handoff) };
+  setVideoTime($('vidA'), mediaOf(next, handoff), 0.001, true);
 });
 for (const b of document.querySelectorAll('.rate button')) {
   b.addEventListener('click', () => {

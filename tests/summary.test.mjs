@@ -15,6 +15,14 @@ test('summary names the section where time was lost', () => {
   const a = mk(0, 0), b = mk(900, 1200);
   const rows = compare(a, b, 2000);
   const lines = coachingSummary('Athlete A', 'Athlete B', rows, [0, 500, 900, 1200, 1600, 2000]);
-  assert.match(lines[0], /Athlete A is ahead by 0\.5\d s/);
+  assert.match(lines[0], /Athlete A is estimated to lead by 0\.5\d s at the last shared point/);
   assert.ok(lines.some((l) => /Athlete A gained 0\.5\d s on Athlete B between 900 m and 1,200 m/.test(l)), lines.join('\n'));
+});
+
+test('a gap in shared video does not imply a coaching conclusion about that section', () => {
+  const a = mk(0, 0), b = mk(900, 1200);
+  b.spans = [[0, 24], [54, b.finish]];
+  const lines = coachingSummary('A', 'B', compare(a, b, 2000), [0, 900, 1200, 2000]);
+  assert.ok(!lines.some((line) => line.startsWith('A gained')));
+  assert.ok(lines.some((line) => line.startsWith('Limited evidence')));
 });

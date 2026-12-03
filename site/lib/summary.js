@@ -29,7 +29,8 @@ const fmtS = (s) => `${Math.abs(s).toFixed(2)} s`;
 const fmtM = (m) => `${Math.round(m).toLocaleString('en-US')} m`;
 
 export function coachingSummary(nameA, nameB, rows, sectionEdges) {
-  if (rows.length < 2) return ['Not enough shared coverage to compare these two runs.'];
+  const shared = rows.filter((r) => r.seen);
+  if (shared.length < 2) return ['Add footage of both racers at the same part of the course to compare them.'];
   const at = (d) => rows.reduce((best, r) => (Math.abs(r.d - d) < Math.abs(best.d - d) ? r : best), rows[0]);
   const sections = [];
   for (let i = 0; i + 1 < sectionEdges.length; i++) {
@@ -43,10 +44,11 @@ export function coachingSummary(nameA, nameB, rows, sectionEdges) {
     sections.push({ from: r0.d, to: r1.d, change: r1.gap - r0.gap, dv, dvExit, conf, seen: inside.every((r) => r.seen) });
   }
   const lines = [];
-  const final = rows[rows.length - 1];
+  const final = shared.at(-1);
   const leader = final.gap >= 0 ? nameA : nameB;
-  lines.push(`${leader} is ahead by ${fmtS(final.gap)} at ${fmtM(final.d)}.`);
-  const ranked = [...sections].sort((p, q) => Math.abs(q.change) - Math.abs(p.change)).slice(0, 3);
+  lines.push(Math.abs(final.gap) < 0.03 ? `The estimated gap is under 0.03 s at ${fmtM(final.d)}.`
+    : `${leader} is estimated to lead by ${fmtS(final.gap)} at the last shared point (${fmtM(final.d)}).`);
+  const ranked = sections.filter((s) => s.seen && s.conf >= 0.45).sort((p, q) => Math.abs(q.change) - Math.abs(p.change)).slice(0, 3);
   for (const s of ranked) {
     if (Math.abs(s.change) < 0.03) continue;
     const who = s.change > 0 ? nameA : nameB, other = s.change > 0 ? nameB : nameA;
@@ -55,9 +57,9 @@ export function coachingSummary(nameA, nameB, rows, sectionEdges) {
     if (exitFaster > 1.5) why += ` and leaving the section ${exitFaster.toFixed(0)} km/h faster`;
     lines.push(`${who} gained ${fmtS(s.change)} on ${other} between ${fmtM(s.from)} and ${fmtM(s.to)}, ${why}.`);
   }
-  const level = sections.filter((s) => Math.abs(s.change) < 0.03);
-  if (level.length) lines.push(`The runs were level (within 0.03 s) between ${level.map((s) => `${fmtM(s.from)}-${fmtM(s.to)}`).join(', ')}.`);
+  const level = sections.filter((s) => s.seen && s.conf >= 0.45 && Math.abs(s.change) < 0.03);
+  if (level.length) lines.push(`The gap changed by under 0.03 s between ${level.map((s) => `${fmtM(s.from)} and ${fmtM(s.to)}`).join(', ')}.`);
   const weak = sections.filter((s) => s.conf < 0.45 || !s.seen);
-  if (weak.length) lines.push(`Less certain between ${weak.map((s) => `${fmtM(s.from)}-${fmtM(s.to)}`).join(', ')}: few camera passages or no footage there, so values are interpolated.`);
+  if (weak.length) lines.push(`Limited evidence between ${weak.map((s) => `${fmtM(s.from)} and ${fmtM(s.to)}`).join(', ')}. Review the footage before drawing conclusions about line or technique.`);
   return lines;
 }

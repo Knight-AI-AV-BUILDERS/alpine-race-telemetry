@@ -7,9 +7,10 @@ export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iter
   const series = [];
   let prev = null, n = 0, count = 0, err = null;
   const handle = (frame) => {
+    const t = frame.timestamp / 1e6;
+    if (t < d.start || t >= d.end) { frame.close(); return; }
     const keep = n++ % stride === 0;
     if (!keep) { frame.close(); return; }
-    const t = frame.timestamp / 1e6;
     const h = Math.round((frame.displayHeight * width) / frame.displayWidth);
     if (canvas.height !== h) canvas.height = h;
     ctx.drawImage(frame, 0, 0, width, h);
@@ -23,13 +24,17 @@ export async function surveyDemuxed(d, { width = 480, stride = 2, seed = 0, iter
     if (onProgress && ++count % 25 === 0) onProgress(t);
   };
   const decoder = new VideoDecoder({ output: handle, error: (e) => { err = e; } });
-  decoder.configure({ ...d.config, optimizeForLatency: false });
-  for (const c of d.chunks) {
-    while (decoder.decodeQueueSize > 30) await new Promise((r) => setTimeout(r, 1));
-    decoder.decode(new EncodedVideoChunk({ type: c.key ? 'key' : 'delta', timestamp: c.ts, duration: c.dur, data: c.data }));
+  try {
+    decoder.configure({ ...d.config, optimizeForLatency: false });
+    for (const c of d.chunks) {
+      while (decoder.decodeQueueSize > 30 && !err) await new Promise((r) => setTimeout(r, 1));
+      if (err) throw err;
+      decoder.decode(new EncodedVideoChunk({ type: c.key ? 'key' : 'delta', timestamp: c.ts, duration: c.dur, data: c.data }));
+    }
+    await decoder.flush();
     if (err) throw err;
+  } finally {
+    if (decoder.state !== 'closed') decoder.close();
   }
-  await decoder.flush();
-  decoder.close();
   return { width, series };
 }

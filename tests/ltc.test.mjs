@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { decodeSamples, clipClock, SYNC } from '../site/lib/ltc.js';
+import { decodeSamples, clipClock, fmtUtc, SYNC } from '../site/lib/ltc.js';
 
 function encode(labels, sr = 48000, fps = 25) {
   const cell = sr / (80 * fps); const out = []; let level = 1, pos = 0;
@@ -26,6 +26,18 @@ test('synthetic round trip', () => {
   const w = decodeSamples(encode(labels), 48000);
   assert.ok(w.length >= 58);
   assert.deepEqual([w[0].hours, w[0].minutes], [18, 24]);
+});
+
+test('a clock crossing midnight remains continuous and formats time of day', () => {
+  const crosses = Array.from({ length: 60 }, (_, i) => {
+    const f = i + 86399 * 25;
+    return f < 86400 * 25 ? [23, 59, 59, f % 25] : [0, 0, Math.floor(f / 25) - 86400, f % 25];
+  });
+  const clock = clipClock(encode(crosses), 48000);
+  assert.ok(Math.abs(clock.slope - 1) < 0.0001);
+  assert.equal(fmtUtc(clock.utc(1.2)), '00:00:00.200');
+  assert.equal(fmtUtc(-0.001), '23:59:59.999');
+  assert.throws(() => clipClock(encode(crosses.map(() => [0, 0, 0, 0])), 48000), /continuous/);
 });
 
 const real = 'Z:/alpine-data/lab-out/adrsej-pos2-left.f32';

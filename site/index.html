@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="application-version" content="0.2.0">
   <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
   <title>Kineticus: AI Telemetry</title>
   <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
@@ -12,8 +13,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&display=swap">
-  <link rel="stylesheet" href="tool.css">
   <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="tool.css">
   <script src="https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js" integrity="sha384-9oK16t6TCKqCB5OpB/LwRkNa48prlRFQPTYw8tb9uj699JvQ1wjxIq7YO8Z4hn3a" crossorigin="anonymous"></script>
   <script type="module" src="ui.js"></script>
   <script type="module" src="tool.js"></script>
@@ -41,11 +42,11 @@
 
   <header class="top">
     <a class="brand" href="./" aria-label="Kineticus: AI Telemetry, home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span class="word">Kineticus<small>: AI Telemetry</small></span></a>
-    <nav class="top-actions">
+    <nav class="top-actions" aria-label="Help and appearance">
       <button id="howtoOpen" class="quiet" type="button">How it works</button>
-      <button id="themeToggle" class="icon" type="button" aria-label="Switch to dark mode">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="sun" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M2 12h2m16 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
-      </button>
+      <label class="theme-control">Theme
+        <select id="themeToggle"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
     </nav>
   </header>
 
@@ -58,6 +59,11 @@
         <li data-step="3"><button type="button" data-go="3">Videos</button></li>
       </ol>
 
+      <nav class="judge-links" aria-label="Judge resources">
+        <a href="https://github.com/Knight-AI-AV-BUILDERS/alpine-race-telemetry/blob/main/samples/kineticus-demo.mp4">Watch the demo</a>
+        <a href="https://github.com/Knight-AI-AV-BUILDERS/alpine-race-telemetry#approach">Method and limits</a>
+        <a href="https://github.com/Knight-AI-AV-BUILDERS/alpine-race-telemetry/tree/main/samples">Sample results</a>
+      </nav>
       <div class="screen" data-screen="1">
         <h1>How long is the course?</h1>
         <p class="lede">From the start gate to the finish line.</p>
@@ -83,19 +89,39 @@
 
       <div class="screen" data-screen="3" hidden>
         <h1>Add your race videos</h1>
-        <p class="lede">One video or a whole race. Name them like <code>ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4</code> so Kineticus knows the racer and the camera.</p>
+        <p class="lede">Add original MP4 or MOV clips with 25 fps LTC on the left audio channel. Kineticus reads familiar file names. You can assign any clip to a racer and camera below.</p>
         <label class="drop" id="drop">
-          <input id="files" type="file" accept="video/mp4,video/quicktime,.mp4,.MP4,.mov" multiple>
+          <input id="files" type="file" accept="video/*,.mp4,.m4v,.mov,.webm" multiple>
           <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 33v6h32v-6M24 8v23m-9-9 9 9 9-9"/></svg>
           <strong>Drop videos here or choose files</strong>
           <span>Steady footage works best: a camera on a tripod, or one held still while it follows the racer.</span>
         </label>
         <div class="demo-row"><button id="demoBtn" class="demo-btn" type="button" data-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Use Beaver Creek demo (2 racers)</button><span class="note">Two racers, eight cameras, about 90 MB. Ready in a few minutes.</span></div>
+        <ul id="intakeIssues" class="file-issues" aria-label="Files skipped" hidden></ul>
+        <details id="clipDetails" class="advanced" hidden>
+          <summary id="clipSummary">Clip assignments</summary>
+          <p class="note">Use camera 1 for the start. Assign camera numbers from top to bottom. Keep one clip per racer and camera.</p>
+          <div id="clipList" class="clip-list"></div>
+          <div id="clipPreview" class="clip-preview" hidden>
+            <p id="previewTitle" class="note"></p>
+            <video id="previewVideo" controls muted playsinline preload="metadata"></video>
+            <button id="closePreview" class="secondary" type="button">Close preview</button>
+          </div>
+        </details>
         <div id="matrix" class="matrix" hidden></div>
+        <label class="field" for="clockBasis">Audio timecode clock</label>
+        <select id="clockBasis" class="text">
+          <option value="auto">Automatic for organizer footage</option>
+          <option value="utc">UTC, confirmed by the event</option>
+          <option value="beaver">Beaver Creek demo offset (37 s)</option>
+          <option value="offset">Known offset</option>
+          <option value="unknown">Unknown, leave UTC blank</option>
+        </select>
+        <p id="clockHint" class="note"></p>
         <details class="advanced">
           <summary>Advanced</summary>
           <label class="check"><input id="useAi" type="checkbox" checked> Use Claude to find the racer in each video</label>
-          <p class="note">Your videos stay in this browser. With this on, four still frames from each video go to Claude, through our Cloudflare server, so it can point out the racer. Off, the built-in tracker finds them from motion alone.</p>
+          <p class="note">Your videos stay in this browser. With this on, selected still frames go through Cloudflare to locate the racer. With it off, motion can suggest a track.</p>
           <label class="drop small">
             <input id="gpsFiles" type="file" accept=".csv,text/csv" multiple>
             <span>GPS files for your own racers, to check the clock and the accuracy (optional).</span>
@@ -103,9 +129,11 @@
           <label class="field" for="camDist">Camera distances from the start, if you know them to about 10 m</label>
           <input id="camDist" class="text" type="text" placeholder="1: 50, 2: 610, 3: 740" autocomplete="off" spellcheck="false">
           <p class="note">From the course map or a GPS watch, camera number then metres. A wrong distance makes the estimate worse, so leave it empty if unsure.</p>
-          <div class="slider" data-key="offset" data-min="-60" data-max="60" data-step="0.001" data-value="37" data-unit="s"><label for="offset">Timecode minus UTC</label></div>
-          <p class="note">On the Beaver Creek videos the timecode runs 37 s ahead of GPS time. Add GPS files and Kineticus measures it for you.</p>
+          <label class="field" for="finishCamera">Finish camera number</label>
+          <input id="finishCamera" class="text" type="number" inputmode="numeric" min="2" max="99" step="1" placeholder="Automatic for POS8">
+          <p class="note">Leave blank when camera 8 records the finish. For another layout, enter the last camera only if it shows the finish.</p>
         </details>
+        <div id="clockOffset" hidden><div class="slider" data-key="offset" data-min="-60" data-max="60" data-step="0.001" data-value="0" data-unit="s"><label for="offset">Timecode minus UTC</label></div></div>
         <div class="nav"><button class="secondary" type="button" data-go="2">Back</button><span class="spacer"></span><button id="run" class="primary" type="button" disabled>Analyse the race</button></div>
         <div class="meter" aria-hidden="true"><div id="meterFill"></div></div>
         <p id="status" class="status" role="status"></p>
@@ -169,22 +197,21 @@
         <h2 id="howTitle">How Kineticus works</h2>
         <p class="lede">Everything below runs each time you analyse a race.</p>
         <ul class="how-list">
-          <li><strong>Reads the race clock</strong><span>Each video carries the race timecode in its audio. Kineticus decodes it to the millisecond, so every camera shares one clock.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
-          <li><strong>Measures how each camera moves</strong><span>About 150 points of scenery are tracked from frame to frame, and 1,000 trial fits per frame settle the camera's pan, tilt, roll and zoom.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Reads the race clock</strong><span>Kineticus reads LTC from the left audio channel and applies the selected clock basis. Cameras need a shared clock for alignment.</span><em class="cf">Runs in your browser</em></li>
+          <li><strong>Measures how each camera moves</strong><span>Scenery points are tracked between frames to estimate pan, tilt, roll and zoom.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Finds the racer with AI</strong><span>An AI vision model looks at eight still frames from each video and points out the racer, then takes a second look wherever the racer slipped away. The request runs through a Cloudflare Worker, with the budget guarded in Cloudflare KV.</span><em class="cf on">Runs on Cloudflare</em></li>
-          <li><strong>Follows the racer on every frame</strong><span>A hundred points on the racer are tracked forward and back on every frame and checked against each other. Anything that moves with the background, like a gate pole or a fence post, is rejected.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
-          <li><strong>Fills in what the cameras missed</strong><span>Where trees or nets hide the racer, the path is bridged with a smooth curve on the snow. Between the 50 frames a second the cameras recorded, Kineticus works out a position for every refresh of your screen, up to 120 a second, so the line glides instead of stepping.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
-          <li><strong>Places every camera on the course</strong><span>A camera turns fastest as the racer passes closest, and every racer passes that same spot. A gravity and drag model built from the course length and drop places those spots, solved across all racers at once.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
-          <li><strong>Turns time into speed and distance</strong><span>Each racer's distance is a smooth curve through their own camera passages, and speed is its slope. Racers are compared at the same point on the course, never at the same moment.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
-          <li><strong>Explains where the race was won</strong><span>The sections where time changed hands are ranked, with the speed difference behind each one, in plain sentences.</span><em class="cf">Moves to Cloudflare in the near future</em></li>
+          <li><strong>Follows the racer</strong><span>The tracker checks subject motion against the background. It fades uncertain parts of the path and resumes when the subject can be followed.</span><em class="cf">Runs in your browser</em></li>
+          <li><strong>Estimates camera positions</strong><span>Pan peaks provide possible passage times. A gravity and drag model uses the course length and elevation drop to place those passages. A camera can have more than one plausible passage.</span><em class="cf">Runs in your browser</em></li>
+          <li><strong>Turns time into speed and distance</strong><span>Each racer's distance is a curve through their estimated camera passages. Its slope gives speed. The comparison pairs the racers by estimated distance.</span><em class="cf">Runs in your browser</em></li>
+          <li><strong>Summarizes the shared footage</strong><span>Sections with enough shared video are ranked by estimated time change, with the accompanying speed difference.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Served from Cloudflare's network</strong><span>The site runs on Cloudflare Pages, close to wherever you open it. Your videos stay on your computer; only a few still frames go to the AI, through Cloudflare.</span><em class="cf on">Runs on Cloudflare</em></li>
         </ul>
       </section>
 
-      <details class="advanced analysts">
+      <details class="advanced analysts" open>
         <summary>For judges and analysts</summary>
         <h3>Results files</h3>
-        <p class="note">One row per 0.1 s: athlete, time_utc, run_elapsed_s, distance_m, speed_kmh, plus confidence, source and the raw timecode.</p>
+        <p class="note">One row per 0.1 s of covered video. Confidence describes proximity to camera evidence and the model assumptions.</p>
         <p id="downloads" class="downloads"></p>
         <div id="gpsCheck" hidden>
           <h3>Check against GPS</h3>
@@ -192,7 +219,7 @@
           <table id="gpsTable"><thead><tr><th>Athlete</th><th>Speed error</th><th>Distance error</th><th>Start error</th></tr></thead><tbody></tbody></table>
         </div>
         <h3>How it is estimated</h3>
-        <p class="note">Each video's audio timecode gives exact times. A camera pans fastest when the racer passes closest to it, and every racer passes that same spot, so each camera gives a shared point on the course. The run start comes from the highest camera, the finish from the lowest. Shared points are placed along the course with a gravity and drag model built from the course length and vertical drop, and each racer's distance is a smooth curve through their own passages. Values far from a passage are interpolated and marked as such. An AI vision model points out the racer in a few still frames; a tracker then follows them frame by frame to draw their line.</p>
+        <p class="note">The run starts and finishes at estimated video cues. Between camera passages, a curve estimates distance and speed. For calibration, holdout scores and known limitations, see the <a href="https://github.com/Knight-AI-AV-BUILDERS/alpine-race-telemetry#accuracy-against-gps">GPS evaluation</a>.</p>
         <p id="assumptions" class="note"></p>
       </details>
     </section>

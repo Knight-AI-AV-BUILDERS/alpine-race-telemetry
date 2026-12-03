@@ -83,7 +83,7 @@ export function runStats(a, { length: L, drop, points, pointPos, rows = null, ot
   if (rows && rows.length && other) {
     const fin = rows[rows.length - 1];
     const lead = rows.reduce((m, r) => (r.gap > m.gap ? r : m));
-    out.push({ label: `Gap to ${other} at the finish`, value: `${sign(fin.gap, 2)} s`, sub: fin.gap >= 0 ? 'ahead' : 'behind' });
+    out.push({ label: `Gap to ${other} at the last shared point`, value: `${sign(fin.gap, 2)} s`, sub: `${fin.gap >= 0 ? 'ahead' : 'behind'} at ${fmtM(fin.d)}` });
     out.push({ label: `Biggest lead over ${other}`, value: lead.gap > 0 ? fmtS(lead.gap) : dash, sub: lead.gap > 0 ? `at ${fmtM(lead.d)}` : 'never ahead' });
   }
   return out;

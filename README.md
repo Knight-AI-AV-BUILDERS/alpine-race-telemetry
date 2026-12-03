@@ -1,6 +1,6 @@
 # Kineticus: AI Telemetry
 
-Speed, distance and time won or lost for every racer, from coaches' race video. Drop in timecoded Downhill videos, tell it the course length and heights (or skip what you don't know), and watch two racers side by side with their lines drawn on the snow, the live gap between them, and plain sentences on where the race was won. Results files come out at 10 rows per second for every racer.
+Estimate speed, distance and time gained or lost from coaches' race video. Enter the course length and endpoint elevations, add timecoded footage, and compare two racers at the same estimated point on the course. Kineticus exports 10 Hz results wherever the videos cover a reconstructed run.
 
 Built for the Cloudflare x U.S. Ski & Snowboard Challenge (Alpine Race Telemetry) by Knight AI+AV. It is a coaching estimate, not official timing, and not an official product of Cloudflare or U.S. Ski & Snowboard.
 
@@ -13,20 +13,22 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 ## Run it on new video
 
 1. Open the site in a current desktop Chrome or Edge (WebCodecs is required).
-2. Answer three short questions: course length, start and finish heights, then add the videos. Every answer has an "I don't know" option (see below).
-3. Name the videos `ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4`, for example `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4`; the racer and the camera come from the name. Include the highest and lowest camera for each racer: they anchor the run start and finish.
-4. Press **Analyse the race**. Videos are read three at a time in the browser, about 15 to 20 seconds each on a typical laptop.
-5. Pick two racers and press play, or drag along the course line. While the two racers' videos are being followed, the page says "Powered by Claude, soon to be Cloudflare". Results files are under **For judges and analysts**.
+2. Enter the course length, start altitude and finish altitude. Exact camera distances and GPS are optional and can stay empty for judging.
+3. Add original camera MP4 or MOV clips with 25 fps LTC on the left audio channel. Videos with organizer names such as `ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4` are assigned automatically. For other names, open **Clip assignments** and enter a racer and camera number. Use camera 1 for the start and camera 8 for the finish. If the course has a different camera layout, set **Finish camera number** under **Advanced** to the camera that recorded the finish.
+4. For new organizer footage, the default follows the starter pack's UTC specification. Choose **Known offset** if your event clock differs, or **Unknown** to leave UTC blank. The Beaver Creek files use their own 37-second correction. Select **Analyse the race**.
+5. Pick two racers, press play or scrub to a course point. The video overlay shows estimated speed and elapsed time, the chart shows both speeds and the running gap, and the coaching summary highlights supported sections. Per-racer CSVs and applied assumptions are under **For judges and analysts**.
+
+Use **Watch the demo** for the recorded run, or **Use Beaver Creek demo** to process the published clips with the local tracker and no AI calls.
 
 ## What a coach sees
 
-- **Their lines on the snow.** Claude points out the racer in four still frames of each video; a tracker then follows them every frame. The path is drawn at the racer's feet and stays fixed to the snow while the camera pans, smoothed and redrawn at the screen's refresh rate, wider where the racer is closer to the camera, with a ring under the skis and a name and speed tag.
+- **Their lines on the snow.** The optional vision step suggests where to find the racer. The tracker draws a path where it has a usable track. Speed and elapsed overlays also work when the race model has a result and the subject track is unavailable.
 - **Side by side at the same point on the course.** The second racer's video is held at the same course point as the first while it plays.
 - **The course line.** Start to finish with a mark for each camera and both racers' positions at the same race time; drag it to move both videos.
 - **The gap**, live and large, and a speed and gap chart along the course with stretches without footage shaded.
 - **Where the race was won**: who leads at the end, the sections where most time changed hands and the speed behind it, and where the estimate is less certain.
-- **Results files** per racer: `athlete, time_utc, run_elapsed_s, distance_m, speed_kmh`, plus `confidence`, `source` (measured or estimated) and `time_video_tc` (the raw audio timecode).
-- Light and dark themes, keyboard support, phone layout.
+- **Results files** contain `athlete, time_utc, run_elapsed_s, distance_m, speed_kmh`, plus `confidence`, `source` and `time_video_tc`. Confidence is a heuristic about the model's evidence. Speed and distance are estimates throughout.
+- **Theme** follows your system initially. Light and Dark stay selected on this browser until you switch back to System.
 
 ## When an input is missing
 
@@ -34,7 +36,10 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 |---|---|
 | Course length | Estimates it from the median run time at a typical Downhill average of 90 km/h, and labels every distance as estimated. |
 | Start and finish heights | Assumes a typical Downhill gradient of 26%, and says speeds between cameras are less certain. |
-| Timecode on a video | Flags that video and leaves it out; if no video has timecode, it explains that race cameras' audio timecode is needed. |
+| Timecode on a video | Keeps it available for local preview when the browser can play it. Race alignment excludes that clip. |
+| UTC basis for the audio | Unknown leaves UTC blank. Relative timing still requires all contributing cameras to share the same clock. |
+| Start or finish footage | The racer needs a usable start and finish clip to export run telemetry. Other racers in the same batch can still finish. |
+| Unsupported container or codec | Browser-decodable clips can be previewed. To calculate telemetry, use a continuous H.264 MP4 export with the original LTC audio preserved. |
 | A steady camera | Flags shaky footage per camera and says estimates there are less certain. |
 | Claude (switched off, offline, or the monthly AI budget reached) | Finds the racer from motion instead (the patch that does not move with the background) and says so on screen. |
 | Camera distances | Estimated from the race times; enter them under Advanced if you know them to about 10 m. |
@@ -43,8 +48,8 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 ## How Claude and Cloudflare are used
 
 - The whole analysis runs in the browser; videos are never uploaded.
-- With AI on (the default), four still frames per video, 640 pixels wide, go to `POST /api/identify`, a Cloudflare Pages Function. It calls Claude (`claude-opus-5-5`, structured output) to box the racer, and returns the boxes. The API key is a Pages secret.
-- Spending is capped twice: the Anthropic workspace behind the key has a 50 USD monthly limit, and the Function keeps its own counter in Workers KV that reserves the worst-case cost before each call and settles the real cost after, with per-connection and per-minute ceilings. A typical video costs about 0.012 USD.
+- With AI on for your footage, selected still frames go to `POST /api/identify`, a Cloudflare Pages Function. The vision model suggests boxes for the tracker. The API key is a Pages secret.
+- The provider workspace has a 50 USD monthly hard limit. The Function also accounts for estimated cost in Workers KV and applies per-connection and per-minute ceilings.
 - The Function accepts only the site's own origin and JSON requests.
 - The tracking, camera motion, timecode and race analysis are plain JavaScript in Web Workers, so moving the AI step to Cloudflare Workers AI later is a change to one Function.
 
@@ -61,7 +66,7 @@ Live: https://alpine-race-telemetry.pages.dev (Cloudflare Pages, with a Pages Fu
 
 ## Accuracy against GPS
 
-Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each results row to GPS at the same time. Video only; GPS was used for calibration and scoring, never as an input. Numbers are for the shipped code, whose camera-motion fit has converged: it gives the same answer every time, whatever its random seed.
+Scored with the organizers' GPS on Beaver Creek training run 2 (December 3, 2025), joining each results row to GPS at the same time. GPS was used for calibration and scoring. The original public sample files use the converged submission baseline below.
 
 | Racers | Role | Speed error | Distance error | Run time error | Time error at equal distance |
 |---|---|---|---|---|---|
@@ -78,20 +83,36 @@ What we tried after the freeze, choosing only on the calibration and first-holdo
 
 Calibrated values: the timecode offset, the start and finish lags, the starting speed, and one shape parameter of the gravity and drag model.
 
+### Kineticus 0.2.0 replay
+
+The same two cached camera-motion draws and GPS splits were replayed after mapping each clip to its presentation timestamps, re-decoding LTC and excluding one first-holdout clip whose LTC ended before most of its video. Neighbouring cameras covered the missing clip's stretch. No model constants were tuned on the final holdout.
+
+| Split | Version | Speed MAE | Distance MAE | Run-elapsed MAE | Equal-distance time MAE | GPS-matched coverage |
+|---|---|---|---|---|---|---|
+| Calibration | Baseline | 6.48 km/h | 12.12 m | 0.07 s | 0.47 s | 283.3 s |
+| Calibration | 0.2.0 | 6.35 km/h | 11.53 m | 0.07 s | 0.45 s | 283.2 s |
+| First holdout | Baseline | 9.92 km/h | 21.52 m | 0.19 s | 0.84 s | 288.9 s |
+| First holdout | 0.2.0 | 9.66 km/h | 21.37 m | 0.21 s | 0.84 s | 288.9 s |
+| Final holdout | Baseline | 7.49 km/h | 15.34 m | 0.20 s | 0.60 s | 283.0 s |
+| Final holdout | 0.2.0 | 7.27 km/h | 14.61 m | 0.21 s | 0.58 s | 282.9 s |
+
+Each draw exported 2,836 rows for the final three racers in both versions. Mean elapsed-time error rose by about 0.01 s on that split. These results characterize the cached Beaver Creek replay. New courses and camera layouts still need independent evaluation. The offline scoring entry point is `lab/tune.py --final --draws <surveys>` with the organizers' GPS CSVs available locally. The submitted sample film and CSVs remain available in [Samples](#samples).
+
 ## If you know where the cameras are
 
 Under Advanced you can enter each camera's distance from the start, for example from the course map or a GPS watch. Kineticus then uses those distances instead of estimating them, which is where most of its remaining error comes from. On the six calibration and first-holdout racers, exact camera distances lower the speed error from 8.2 to 6.2 km/h, and distances known to about 10 m give 6.6 km/h. Distances off by 25 m make it much worse (14 km/h), so leave the field empty if unsure. The Beaver Creek accuracy above does not use this: it is video only.
 
 ## Timecode clock
 
-On the Beaver Creek videos the audio timecode runs 37 seconds ahead of the organizers' GPS clock: exactly the difference between TAI and UTC, so the timecode generator was most likely set to TAI. With the offset, every racer's lowest-camera video ends 0.3 to 0.8 s after their GPS finish and each camera's passage lands at the same course distance for every racer; without it, none of that holds. `time_utc` is the timecode minus this offset (37 s by default, editable under Advanced); the raw timecode stays in `time_video_tc`. Add your own racers' GPS files (optional) and Kineticus measures the offset; on Beaver Creek it measures 37.01 s starting from no assumption.
+Beaver Creek audio timecode is 37 seconds ahead of the GPS clock. The offset matches TAI minus UTC. Kineticus applies that correction for the demo and when the entire batch uses the matching organizer filenames. Pick **Beaver Creek demo offset** for renamed Beaver Creek footage. For other organizer footage, the app follows the starter pack's UTC clock specification. The CSV retains the raw audio time-of-day value in `time_video_tc`. GPS is optional for checking a clock offset offline.
 
 ## Known limitations
 
 - Between camera passages, speed comes from the course-level model, so short local changes (a turn, a jump landing) are smoothed out.
-- A camera that never shows the racer passing close loses its point.
-- The model was calibrated on one course; a very different profile may need recalibration.
-- Processing needs Chrome or Edge with WebCodecs.
+- A camera that sees a racer twice can produce two plausible passage times. The app flags competing passages and lowers confidence nearby. Camera spacing and section speeds can still move materially.
+- The start and finish detector uses video cues calibrated at Beaver Creek. A clip that starts late, ends early, or has a camera operator who pans at a different time can shift those estimates.
+- GPS accuracy has been evaluated on one course and one training session. The final holdout is three athletes from that session, with 24 clips. Accuracy on another race or slope profile remains unmeasured.
+- Processing needs desktop Chrome or Edge with WebCodecs and codecs the device can decode. The supported LTC is continuous 25 fps left-channel audio, independent of the video frame rate. Per-camera clock offsets, complex edits and unsupported codecs require a synchronized source export.
 - The path is drawn only where the racer is visible; behind trees or safety nets it fades and resumes.
 
 ## Repository

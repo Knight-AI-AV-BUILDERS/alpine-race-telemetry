@@ -10,17 +10,21 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- theme ----------
 const root = document.documentElement, systemDark = matchMedia('(prefers-color-scheme: dark)');
-const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : systemDark.matches);
-function paintToggle() { $('themeToggle').setAttribute('aria-label', isDark() ? 'Switch to light mode' : 'Switch to dark mode'); }
-$('themeToggle').addEventListener('click', () => {
-  const next = isDark() ? 'light' : 'dark';
-  root.dataset.theme = next;
-  store.set('kineticus.theme', next);
-  paintToggle();
+const theme = $('themeToggle');
+theme.value = root.dataset.theme || 'system';
+function paintTheme() {
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : systemDark.matches;
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#070e18' : '#f3f5f8';
   dispatchEvent(new Event('themechange'));
+}
+theme.addEventListener('change', () => {
+  if (theme.value === 'system') delete root.dataset.theme;
+  else root.dataset.theme = theme.value;
+  store.set('kineticus.theme', theme.value);
+  paintTheme();
 });
-systemDark.addEventListener('change', () => { paintToggle(); dispatchEvent(new Event('themechange')); });
-paintToggle();
+systemDark.addEventListener('change', paintTheme);
+paintTheme();
 
 // ---------- how it works: three slides of real footage with graphics on top ----------
 let returnFocus = null, slide = 0, slideStart = 0, raf = 0;
