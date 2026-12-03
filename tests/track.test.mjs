@@ -95,3 +95,17 @@ test('long occlusions leave a gap and motion estimates never draw a skier marker
   assert.ok(drawTrail(g, rect, ai, 0.1, { label }));
   assert.ok(calls.includes('ellipse') && calls.includes('fillText'));
 });
+
+test('a hole between pictures breaks smoothing, trail drawing and camera transforms', () => {
+  const frames = [0, 0.02, 0.04, 1.12, 1.14, 1.16].map((t, i) => ({
+    t, box: [i < 3 ? 0.2 : 0.6, 0.3, 0.04, 0.05], c: 0.9, src: 'ai',
+    M: i === 3 ? [1, 0, -0.3, 0, 1, 0] : null,
+  }));
+  const trail = prepareTrail({ frames });
+  assert.deepEqual(trail.starts, [0, 0, 0, 3, 3, 3]);
+  assert.deepEqual(trail.W[3], [1, 0, 0, 0, 1, 0]);
+  assert.ok(Math.abs(trail.S[2][0] - 0.22) < 1e-10);
+  assert.ok(Math.abs(trail.S[3][0] - 0.62) < 1e-10);
+  const canvas = new Proxy({}, { get() { throw new Error('No drawing inside the picture gap'); } });
+  assert.equal(drawTrail(canvas, { x: 0, y: 0, w: 640, h: 360 }, trail, 0.5), null);
+});

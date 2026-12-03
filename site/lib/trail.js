@@ -4,6 +4,7 @@
 // as a ribbon that is wider where the athlete is closer to the camera, and interpolated between
 // video frames so it moves at the display's refresh rate (120 Hz on a fast screen).
 import { invAffine, applyM } from './track-core.js';
+import { MAX_PICTURE_STEP_S } from './coverage.js';
 
 const I = [1, 0, 0, 0, 1, 0];
 // A then B: (B ∘ A)
@@ -35,7 +36,7 @@ function smoothRuns(vals, sigma) {
 
 // A brief occlusion can keep a faint path between two observations. Longer gaps
 // stay empty. At each end the short fade applies to the ribbon alone.
-export function bridgeGaps(raw, t, { maxGap = 0.35, ext = 0.12 } = {}) {
+export function bridgeGaps(raw, t, { maxGap = MAX_PICTURE_STEP_S, ext = 0.12 } = {}) {
   const n = raw.length, out = raw.map((v) => (v ? [...v, 1] : null)), idx = [];
   raw.forEach((v, i) => { if (v) idx.push(i); });
   if (idx.length < 2) return out;
@@ -67,17 +68,25 @@ export function bridgeGaps(raw, t, { maxGap = 0.35, ext = 0.12 } = {}) {
 // From a track (trackClip result) to what drawing needs: times, frame-to-world transforms, and the
 // athlete's smoothed foot point and box size in world coordinates.
 export function prepareTrail(track, { sigma = 3.5 } = {}) {
-  const fr = track.frames, n = fr.length, W = new Array(n);
-  for (let i = 0; i < n; i++) W[i] = i === 0 ? I : after(W[i - 1], fr[i].M ? invAffine(fr[i].M) : I);
-  // W[i] = W[i-1] after inv(M_i): frame i -> frame i-1 -> world (the clip's first tracked frame)
+  const fr = track.frames, n = fr.length, W = new Array(n), starts = new Array(n), boundaries = [0];
+  const t = fr.map((f) => f.t);
+  for (let i = 0; i < n; i++) {
+    if (i > 0 && t[i] - t[i - 1] > MAX_PICTURE_STEP_S) boundaries.push(i);
+    starts[i] = boundaries.at(-1);
+    W[i] = i === starts[i] ? I : after(W[i - 1], fr[i].M ? invAffine(fr[i].M) : I);
+  }
+  // W[i] maps frame i into the first frame of its uninterrupted section.
   const raw = fr.map((f, i) => {
     if (!f.box || f.src === 'coast') return null;
     const [x, y, w, h] = f.box, [fx, fy] = applyM(W[i], x + w / 2, y + 0.94 * h);
     return [fx, fy, w * Math.hypot(W[i][0], W[i][3]), h * Math.hypot(W[i][0], W[i][3]), f.c];
   });
-  const t = fr.map((f) => f.t);
   const sources = fr.map((f, i) => raw[i] ? f.src : null);
-  return { t, W, S: smoothRuns(bridgeGaps(raw, t), sigma), sources, aspect: track.aspect || 9 / 16 };
+  const S = boundaries.flatMap((start, i) => {
+    const end = boundaries[i + 1] ?? n;
+    return smoothRuns(bridgeGaps(raw.slice(start, end), t.slice(start, end)), sigma);
+  });
+  return { t, W, S, starts, sources, aspect: track.aspect || 9 / 16 };
 }
 
 // Colour helpers: '#rrggbb' or 'rgb(...)' with an alpha.
@@ -162,8 +171,13 @@ export function videoClock(video) {
 // Draw the path at media time t. g: 2D context sized in device pixels; rect: the picture's
 // rectangle in those pixels. Returns the athlete's head and feet on screen, or null.
 export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, scale = 1, label = null, glow = true } = {}) {
-  const at = locate(trail.t, t);
+  let at = locate(trail.t, t);
   if (!at) return null;
+  if (trail.starts[at.i] !== trail.starts[at.j]) {
+    if (t > trail.t[at.i] && t < trail.t[at.j]) return null;
+    const edge = t <= trail.t[at.i] ? at.i : at.j;
+    at = { i: edge, j: edge, f: 0 };
+  }
   const Wt = lerpM(trail.W[at.i], trail.W[at.j], at.f), V = invAffine(Wt);
   const toScreen = (p) => { const [u, v] = applyM(V, p[0], p[1]); return [rect.x + u * rect.w, rect.y + v * rect.w]; };
   const zoom = Math.hypot(V[0], V[3]);
@@ -174,7 +188,7 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
   const head = a && b ? a.map((v, k) => lerp(v, b[k], at.f)) : a && at.f < 0.5 ? a : b && at.f >= 0.5 ? b : null;
   if (!head) return null;
   pts.push({ p: head, age: 0 });
-  for (let k = at.i; k >= 0 && t - trail.t[k] <= tail; k--) {
+  for (let k = at.i; k >= trail.starts[at.i] && t - trail.t[k] <= tail; k--) {
     const s = trail.S[k];
     if (!s) break;
     if (k === at.i && head === a) continue;

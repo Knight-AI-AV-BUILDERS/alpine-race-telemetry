@@ -106,13 +106,14 @@ export async function trackClip(file, survey, { useAi = true, hint = 'a downhill
     if (useAi) {
       status('keyframes');
       const { shots } = await call({ cmd: 'grab', times, width: 640 });
-      status('ai');
-      const answer = await identify(shots.map((s) => s.jpeg), hint, { endpoint });
-      const shotTimes = shots.map((s) => s.t);
-      seeds = seedsFrom(answer, shotTimes);
-      ai = answer.fallback
-        ? { used: false, reason: answer.reason }
-        : { used: true, subject: answer.subject, model: answer.model, costUsd: answer.costUsd, found: seeds.length, asked: shots.length };
+      if (shots.length) {
+        status('ai');
+        const answer = await identify(shots.map((s) => s.jpeg), hint, { endpoint });
+        seeds = seedsFrom(answer, shots.map((s) => s.t));
+        ai = answer.fallback
+          ? { used: false, reason: answer.reason }
+          : { used: true, subject: answer.subject, model: answer.model, costUsd: answer.costUsd, found: seeds.length, asked: shots.length };
+      } else ai = { used: false, reason: 'No usable keyframes for AI tracking' };
     }
     status('tracking');
     let { track } = await call({ cmd: 'track', t0: win.t0, t1: win.t1, seeds, fallbackT: win.peak, width: 640 }, [], onProgress);
@@ -122,15 +123,17 @@ export async function trackClip(file, survey, { useAi = true, hint = 'a downhill
     if (useAi && ai.used) {
       const times = gapTimes(track.frames, { minGap: 0.3, every: 0.5, max: 8 });
       if (times.length) {
-        status('ai');
         const { shots } = await call({ cmd: 'grab', times, width: 640 });
-        const answer = await identify(shots.map((x) => x.jpeg), hint, { endpoint });
-        const more = seedsFrom(answer, shots.map((x) => x.t));
-        if (!answer.fallback) { ai.asked += shots.length; ai.found += more.length; ai.costUsd = (ai.costUsd || 0) + (answer.costUsd || 0); }
-        if (more.length) {
-          seeds = [...seeds, ...more].sort((p, q) => p.t - q.t);
-          status('tracking');
-          ({ track } = await call({ cmd: 'track', t0: win.t0, t1: win.t1, seeds, fallbackT: win.peak, width: 640 }, [], onProgress));
+        if (shots.length) {
+          status('ai');
+          const answer = await identify(shots.map((x) => x.jpeg), hint, { endpoint });
+          const more = seedsFrom(answer, shots.map((x) => x.t));
+          if (!answer.fallback) { ai.asked += shots.length; ai.found += more.length; ai.costUsd = (ai.costUsd || 0) + (answer.costUsd || 0); }
+          if (more.length) {
+            seeds = [...seeds, ...more].sort((p, q) => p.t - q.t);
+            status('tracking');
+            ({ track } = await call({ cmd: 'track', t0: win.t0, t1: win.t1, seeds, fallbackT: win.peak, width: 640 }, [], onProgress));
+          }
         }
       }
     }

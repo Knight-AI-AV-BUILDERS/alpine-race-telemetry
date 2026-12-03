@@ -7,6 +7,7 @@ import { parseGpsCsv, detectClockOffset, scoreAgainstGps } from './lib/gps.js';
 import { trackClip } from './lib/track.js';
 import { runStats, clipStats, splits } from './lib/stats.js';
 import { prepareTrail, drawTrail, contentRect, videoClock } from './lib/trail.js';
+import { surveySpans } from './lib/coverage.js';
 
 const $ = (id) => document.getElementById(id);
 const clips = [];   // { file, athlete, pos, cell, clock, survey, track, trail }
@@ -14,6 +15,7 @@ let intakeBusy = false, running = false, demoLoading = false;
 let previewUrl = '';
 const gps = {};     // code -> parsed GPS (optional)
 let result = null, rows = [], A = null, B = null, playing = false, activeA = null, activeB = null;
+let sectionA = null;
 let here = { d: 0, uA: NaN };   // current course point when racer A has no footage there
 const clockA = videoClock($('vidA')), clockB = videoClock($('vidB'));
 const unknown = { length: false, startAlt: false, finishAlt: false };
@@ -134,7 +136,7 @@ $('backToSetup').addEventListener('click', () => {
   pause();
   for (const c of trackQueue.splice(0)) c.trackJob = false;
   load($('vidA'), null); load($('vidB'), null);
-  activeA = null; activeB = null;
+  activeA = null; activeB = null; sectionA = null;
   $('results').hidden = true; $('onboard').hidden = false; go(3); scrollTo({ top: 0 });
 });
 
@@ -439,6 +441,7 @@ $('run').addEventListener('click', async () => {
             c.timingTrimmed = timed.length !== survey.series.length;
             survey.series = timed;
           }
+          if (!surveySpans(survey).length) throw new Error('These frames are too far apart for timed playback. Use an original export with continuous picture and audio timecode.');
           c.survey = survey;
           c.shaky = isShaky(c.survey);
           cellState(c, c.shaky ? '~' : '✓', null, c.shaky ? 'shaky' : 'done');
@@ -520,6 +523,9 @@ $('run').addEventListener('click', async () => {
     const omitted = clips.length - selected.size;
     if (omitted) notes.push(`${omitted} ${omitted === 1 ? 'file was' : 'files were'} left out. Return to clip assignments for details.`);
     if ([...selected].some((c) => c.timingTrimmed)) notes.push('WebM telemetry uses only the picture that overlaps usable audio timecode.');
+    if ([...selected].some((c) => c.survey.pictureGaps?.length)) {
+      notes.push('Gaps in the video frames are left out of playback and exports unless another camera covers them. Use a continuous original export if available.');
+    }
     notes.push(clockNote || clock.note);
     notes.push('Start and finish use video cues calibrated at Beaver Creek. Camera positions without surveyed distances and all speed values are estimates.');
     if (result.ambiguous.length) notes.push(`More than one passage fits camera ${result.ambiguous.join(', ')}. Distance and speed near these cameras are less certain.`);
@@ -636,11 +642,13 @@ function showResults() {
 const clipsOf = (code) => [...result.selected].filter((c) => c.athlete === code);
 const utcOf = (c, media) => c.raceClock.intercept + c.raceClock.slope * media - result.cal.clockOffsetS;
 const mediaOf = (c, utc) => (utc + result.cal.clockOffsetS - c.raceClock.intercept) / c.raceClock.slope;
-const spanOf = (c) => { const s = c.survey.series; return [utcOf(c, s[0].t), utcOf(c, s[s.length - 1].t)]; };
-const margin = (c, u) => Math.min(u - spanOf(c)[0], spanOf(c)[1] - u);
-function clipCovering(code, u, prefer) {
-  const cs = clipsOf(code).filter((c) => margin(c, u) >= 0);
-  return cs.find((c) => prefer && c.pos === prefer.pos) || cs.sort((x, y) => margin(y, u) - margin(x, u))[0] || null;
+const videoSections = (code) => clipsOf(code).flatMap((clip) => surveySpans(clip.survey)
+  .map(([start, end]) => ({ clip, start: utcOf(clip, start), end: utcOf(clip, end) })));
+const margin = (section, u) => Math.min(u - section.start, section.end - u);
+function sectionCovering(code, u, prefer) {
+  const sections = videoSections(code).filter((section) => margin(section, u) >= 0);
+  return sections.find(({ clip }) => clip.pos === prefer?.pos)
+    || sections.sort((x, y) => margin(y, u) - margin(x, u))[0] || null;
 }
 const videoFiles = new WeakMap();
 function load(video, c) {
@@ -658,6 +666,15 @@ function setVideoTime(video, time, tolerance = 0.02, autoplay = false) {
   };
   if (video.readyState >= 1) apply();
   else video.onloadedmetadata = apply;
+}
+
+function setCameraA(section, uA, autoplay = false) {
+  sectionA = section;
+  activeA = section?.clip ?? null;
+  here = { uA, d: result.athletes[A].distance(uA) };
+  const video = $('vidA');
+  load(video, activeA);
+  if (activeA) setVideoTime(video, mediaOf(activeA, uA), autoplay ? 0.001 : 0.02, autoplay);
 }
 
 function refresh() {
@@ -679,10 +696,7 @@ function refresh() {
 function seekTo(d) {
   const a = result.athletes[A], uA = timeAtDistance(a, Math.max(1, d));
   if (!Number.isFinite(uA)) return;
-  activeA = clipCovering(A, uA, activeA);
-  here = { d, uA };
-  load($('vidA'), activeA);
-  if (activeA) setVideoTime($('vidA'), mediaOf(activeA, uA));
+  setCameraA(sectionCovering(A, uA, activeA), uA);
   update(d, uA);
 }
 sliders.at.listeners.push((d) => { pause(); seekTo(d); });
@@ -694,15 +708,17 @@ const fmtM = (m) => `${Math.round(m).toLocaleString('en-US')} m`;
 function update(dHint = null, uHint = null) {
   if (!result) return;
   const a = result.athletes[A], b = result.athletes[B];
-  const canRead = activeA && $('vidA').readyState >= 1;
-  const uA = uHint ?? (canRead ? utcOf(activeA, $('vidA').currentTime) : here.uA);
+  const va = $('vidA');
+  const observed = activeA ? utcOf(activeA, va.currentTime) : NaN;
+  const canRead = sectionA && !va.seeking && va.readyState >= 1 && margin(sectionA, observed) >= 0;
+  const uA = uHint ?? (canRead ? observed : here.uA);
   const d = dHint ?? (canRead ? a.distance(uA) : here.d);
   if (!Number.isFinite(d)) return;
   sliders.at.set(Math.round(d), true);
   const uB = b ? timeAtDistance(b, d) : NaN;
   let gap = NaN;
   const vb = $('vidB');
-  activeB = Number.isFinite(uB) ? clipCovering(B, uB, activeA) : null;
+  activeB = Number.isFinite(uB) ? sectionCovering(B, uB, activeA)?.clip ?? null : null;
   load(vb, activeB);
   if (activeB) {
     if (playing) {
@@ -888,7 +904,7 @@ function loop() {
   if (!playing) return;
   const v = $('vidA');
   if (activeA && !v.seeking && v.readyState >= 2) {
-    const end = Math.min(spanOf(activeA)[1], result.athletes[A].finish);
+    const end = Math.min(sectionA.end, result.athletes[A].finish);
     if (utcOf(activeA, v.currentTime) >= end) advanceFrom(end);
   }
   if (playing) { update(); requestAnimationFrame(loop); }
@@ -899,11 +915,11 @@ function setPlayButton(on) {
 }
 function play() {
   if (!activeA) {
-    // no video of A here: start from the next camera that has some
-    const next = clipsOf(A).filter((c) => spanOf(c)[1] > here.uA).sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
+    const next = nextSection(here.uA);
     if (!next) return;
-    seekTo(result.athletes[A].distance(Math.max(here.uA, spanOf(next)[0] + 0.05)));
-    if (!activeA) return;
+    const u = Math.max(here.uA, next.start);
+    setCameraA(next, u);
+    update(here.d, u);
   }
   playing = true; setPlayButton(true);
   $('vidA').playbackRate = rate; $('vidB').playbackRate = rate;
@@ -917,23 +933,26 @@ function pause() {
 $('play').addEventListener('click', () => (playing ? pause() : play()));
 $('vidA').addEventListener('seeked', () => { if (!playing) update(); });
 $('vidB').addEventListener('seeked', () => { if (!playing) update(); });
+function nextSection(u, previous = null) {
+  return videoSections(A).filter((section) => section.start < result.athletes[A].finish && section.end > u + 1e-6
+    && (section.clip !== previous?.clip || section.start !== previous.start))
+    .sort((x, y) => x.start - y.start)[0];
+}
 function advanceFrom(u) {
   const end = result.athletes[A].finish;
-  const next = clipsOf(A).filter((c) => c !== activeA && spanOf(c)[0] < end && spanOf(c)[1] > u + 0.04)
-    .sort((x, y) => spanOf(x)[0] - spanOf(y)[0])[0];
+  const next = nextSection(u, sectionA);
   if (!next || u >= end) {
     pause();
     seekTo(result.athletes[A].distance(Math.min(u, end)));
     return;
   }
-  activeA = next; load($('vidA'), next);
-  const handoff = Math.max(u, spanOf(next)[0]);
-  here = { uA: handoff, d: result.athletes[A].distance(handoff) };
-  setVideoTime($('vidA'), mediaOf(next, handoff), 0.001, true);
+  const handoff = Math.max(u, next.start);
+  setCameraA(next, handoff, true);
+  update(here.d, handoff);
 }
 $('vidA').addEventListener('ended', () => {
   const v = $('vidA');
-  if (playing && activeA && v.ended) advanceFrom(Math.min(utcOf(activeA, v.currentTime), spanOf(activeA)[1]));
+  if (playing && activeA && v.ended) advanceFrom(Math.min(utcOf(activeA, v.currentTime), sectionA.end));
 });
 for (const b of document.querySelectorAll('.rate button')) {
   b.addEventListener('click', () => {

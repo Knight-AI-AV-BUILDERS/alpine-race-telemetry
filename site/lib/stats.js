@@ -1,6 +1,7 @@
 // Stats for one racer's whole run, and for one camera clip of that run.
 // Pure functions: an athlete from analyse() (start, finish, passages, spans, distance(u), speed(u) in m/s),
 // the course, and for a clip its survey, clock and track. Each stat is { label, value, sub }.
+import { surveySpans } from './coverage.js';
 
 const G = 9.81;
 const kmh = (ms) => ms * 3.6;
@@ -101,16 +102,19 @@ export function clipStats(a, clip, { utcOf, utcKnown = true, points, pointPos, t
   const m0 = series[0].t, m1 = series[n - 1].t;
   const k = pointPos.indexOf(clip.pos);
   const place = k >= 0 ? points[k + 1] : NaN, pass = k >= 0 ? a.passages[k + 1] : NaN;
-  const v0 = Math.max(a.start, utcOf(m0)), v1 = Math.min(a.finish, utcOf(m1));
-  const duration = v1 > v0 ? v1 - v0 : NaN;
-  const covered = duration > 0 ? a.distance(v1) - a.distance(v0) : NaN;
+  const spans = surveySpans(clip.survey).map(([from, to]) => [Math.max(a.start, utcOf(from)), Math.min(a.finish, utcOf(to))])
+    .filter(([from, to]) => to > from);
+  const v0 = spans[0]?.[0], v1 = spans.at(-1)?.[1];
+  const duration = spans.reduce((sum, [from, to]) => sum + (to - from), 0);
+  const covered = spans.length ? spans.reduce((sum, [from, to]) => sum + (a.distance(to) - a.distance(from)), 0) : NaN;
   const steady = [...series.map((r) => r.inliers)].sort((x, y) => x - y)[n >> 1];
   const out = [
     { label: 'Camera', value: `${clip.pos}`, sub: Number.isFinite(place) ? `at ${fmtM(place)} on the course` : 'place not measured' },
     { label: 'Passes the camera', value: Number.isFinite(pass) ? fmtS(pass - a.start) : dash, sub: 'after the start' },
     { label: 'Speed at the camera', value: Number.isFinite(pass) ? fmtV(a.speed(pass)) : dash, sub: 'closest to the lens' },
-    { label: 'Video time in run', value: Number.isFinite(duration) ? fmtS(duration, 1) : dash, sub: 'clip overlap with the estimated run' },
-    { label: 'Course covered by video', value: Number.isFinite(covered) ? fmtM(covered) : dash, sub: Number.isFinite(covered) ? `${fmtM(a.distance(v0))} to ${fmtM(a.distance(v1))}` : '' },
+    { label: 'Video time in run', value: duration > 0 ? fmtS(duration, 1) : dash, sub: 'clip overlap with the estimated run' },
+    { label: 'Course covered by video', value: Number.isFinite(covered) ? fmtM(covered) : dash, sub: spans.length > 1
+      ? `${spans.length} separate video sections` : Number.isFinite(covered) ? `${fmtM(a.distance(v0))} to ${fmtM(a.distance(v1))}` : '' },
     { label: 'Average speed over video', value: covered > 0 ? fmtV(covered / duration) : dash, sub: 'estimated distance over clip duration' },
     { label: 'Speed change over video', value: duration > 0 ? `${sign(kmh(a.speed(v1) - a.speed(v0)))} km/h` : dash, sub: duration > 0 ? (a.speed(v1) >= a.speed(v0) ? 'gaining speed' : 'losing speed') : '' },
   ];

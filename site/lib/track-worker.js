@@ -3,6 +3,7 @@
 // for Claude; track { t0, t1, seeds, fallbackT, width } -> per-frame track and camera motion.
 import { grayFromRGBA, pyramid, cameraMotion, seededRng } from './flow.js';
 import { makeTracker, motionSeed, invAffine } from './track-core.js';
+import { MAX_PICTURE_STEP_S } from './coverage.js';
 
 let demuxed = null;
 
@@ -42,12 +43,15 @@ async function grab({ times, width = 640 }) {
   const want = [...times].sort((a, b) => a - b), shots = [];
   let k = 0, cv = null;
   await decodeWindow(demuxed, want[0], want[want.length - 1] + 0.1, (f, t) => {
+    let useFrame = false;
     while (k < want.length && t >= want[k] - 1e-4) {
-      cv = cv || canvasFor(width, f);
-      cv.ctx.drawImage(f, 0, 0, width, cv.h);
-      shots.push({ t, bitmap: cv.canvas.transferToImageBitmap() });
+      if (t - want[k] <= MAX_PICTURE_STEP_S) useFrame = true;
       k++;
     }
+    if (!useFrame) return;
+    cv = cv || canvasFor(width, f);
+    cv.ctx.drawImage(f, 0, 0, width, cv.h);
+    shots.push({ t, bitmap: cv.canvas.transferToImageBitmap() });
   });
   const out = [];
   for (const s of shots) {
@@ -70,7 +74,8 @@ function toU8(img) { const u = new Uint8ClampedArray(img.data.length); u.set(img
 function fromU8(g) { return { data: Float32Array.from(g.u), w: g.w, h: g.h }; }
 
 async function track({ t0, t1, seeds = [], fallbackT = null, width = 640 }, progress) {
-  const tracker = makeTracker(), frames = [], gap = [];
+  const frames = [], gap = [];
+  let tracker = makeTracker();
   const pending = [...seeds].sort((a, b) => a.t - b.t);
   let prev = null, cv = null, n = 0, usedFallback = false;
   const k = 1 / width;
@@ -92,6 +97,12 @@ async function track({ t0, t1, seeds = [], fallbackT = null, width = 640 }, prog
   };
 
   await decodeWindow(demuxed, t0, t1, (f, t) => {
+    if (frames.length && t - frames.at(-1).t > MAX_PICTURE_STEP_S) {
+      tracker = makeTracker();
+      prev = null;
+      usedFallback = false;
+      gap.length = 0;
+    }
     cv = cv || canvasFor(width, f);
     cv.ctx.drawImage(f, 0, 0, width, cv.h);
     const gray = grayFromRGBA(cv.ctx.getImageData(0, 0, width, cv.h).data, width, cv.h);
