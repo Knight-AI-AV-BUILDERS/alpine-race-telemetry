@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pyramid, cameraMotion } from '../site/lib/flow.js';
 import { makeTracker, motionSeed, medianFlow, iou, centre } from '../site/lib/track-core.js';
-import { bridgeGaps } from '../site/lib/trail.js';
+import { bridgeGaps, drawTrail, prepareTrail } from '../site/lib/trail.js';
 
 import { seeded, frame, bg, fig, W, H, scenePos } from './track-scene.mjs';
 
@@ -69,5 +69,29 @@ test('gaps in the path are bridged smoothly and the ends fade instead of popping
   }
   assert.ok(out[51] && out[51][5] < 1 && out[51][5] > 0, 'fades after the last sighting');
   assert.ok(out[4] && out[4][5] < 1, 'fades in before the first sighting');
-  assert.equal(out[30][5], 1);
+  assert.ok(out[30][5] < 0.5, 'interpolated trail stays faint');
+});
+
+test('long occlusions leave a gap and motion estimates never draw a skier marker', () => {
+  const t = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+  const track = (src) => prepareTrail({ frames: t.map((v, i) => ({
+    t: v, box: [0.1 + v * 0.4, 0.2, 0.03, 0.05], c: 0.8, src: i < 3 || i > 7 ? src : 'coast',
+  })) });
+  const rect = { x: 0, y: 0, w: 800, h: 450 };
+  const calls = [];
+  const methods = ['beginPath', 'moveTo', 'lineTo', 'arc', 'closePath', 'save', 'restore', 'stroke', 'fill', 'ellipse', 'roundRect', 'fillText'];
+  const g = Object.fromEntries(methods.map((key) => [key, () => { calls.push(key); }]));
+  g.createLinearGradient = () => ({ addColorStop() {} });
+  g.measureText = () => ({ width: 60 });
+  const label = { text: 'Skier' };
+  const ai = track('ai');
+  assert.equal(ai.S[5], null);
+  assert.equal(drawTrail(g, rect, ai, 0.5, { label }), null);
+  assert.equal(calls.length, 0);
+  assert.ok(drawTrail(g, rect, track('motion'), 0.1, { label }));
+  assert.ok(calls.includes('fill'));
+  assert.ok(!calls.includes('ellipse') && !calls.includes('fillText'));
+  calls.length = 0;
+  assert.ok(drawTrail(g, rect, ai, 0.1, { label }));
+  assert.ok(calls.includes('ellipse') && calls.includes('fillText'));
 });

@@ -553,9 +553,9 @@ function showGpsCheck(withGps, note) {
   }));
 }
 
-// ---------- following the racers (Claude finds them, the tracker follows every frame) ----------
+// ---------- skier path tracking ----------
 const trackQueue = [];
-let trackLanes = 0, aiState = null;
+let trackLanes = 0;
 function wantTracks(codes, first = []) {
   const fresh = (c) => c && c.survey && !c.track && !c.trackJob;
   for (const c of first.filter(fresh).reverse()) { c.trackJob = true; trackQueue.unshift(c); }
@@ -567,18 +567,31 @@ function pumpTracks() {
     const c = trackQueue.shift();
     trackLanes++;
     showTracking();
-    trackClip(c.file, c.survey, { hint: 'a downhill ski racer', useAi: result.useAi })
-      .then((t) => { c.track = t; c.trail = prepareTrail(t); if (t.ai) aiState = t.ai.used ? 'on' : t.ai.reason; })
+    trackClip(c.file, c.survey, {
+      hint: 'a downhill ski racer',
+      useAi: result.useAi,
+      onStatus: (stage) => { c.trackStage = stage; showTracking(); },
+    })
+      .then((t) => {
+        c.track = t;
+        c.trail = prepareTrail(t);
+        c.trackMode = c.trail.sources.includes('ai') ? 'ai' : c.trail.sources.includes('motion') ? 'motion' : null;
+      })
       .catch(() => { c.track = null; })
       .finally(() => { trackLanes--; showTracking(); pumpTracks(); if (!playing) update(); });
   }
 }
 function showTracking() {
-  const busy = trackLanes > 0 || trackQueue.length > 0, builtIn = aiState && aiState !== 'on';
-  $('aiFooter').hidden = !busy || !$('useAi').checked;
-  $('trackStatus').textContent = busy
-    ? (builtIn ? `Following the racers with the built-in tracker. ${aiState}.` : 'Finding and following both racers, frame by frame.')
-    : (builtIn ? `Racers followed with the built-in tracker. ${aiState}.` : '');
+  const visible = [activeA, activeB].filter(Boolean);
+  const pending = (c) => c.track === undefined && c.trackJob;
+  $('aiFooter').hidden = !visible.some((c) => pending(c) && c.trackStage === 'ai');
+  const text = visible.map((c) => {
+    const path = pending(c) ? 'estimating skier path'
+      : c.trackMode === 'ai' ? 'path estimated with AI keyframes'
+        : c.trackMode === 'motion' ? 'tentative path from motion' : 'skier path unavailable';
+    return `${c.athlete}, camera ${c.pos} · ${path}`;
+  }).join('. ');
+  if ($('trackStatus').textContent !== text) $('trackStatus').textContent = text;
 }
 
 // ---------- results ----------
@@ -703,6 +716,7 @@ function update(dHint = null, uHint = null) {
     : (B ? `Shared video unavailable at ${fmtM(d)}` : `At ${fmtM(d)}`);
   overlay($('ovA'), A, a, uA, css('--a'), activeA, $('vidA'), clockA);
   if (B) overlay($('ovB'), B, b, uB, css('--b'), activeB, vb, clockB);
+  showTracking();
   // where B is at the same race time as A: the gap shown as a distance on the course
   drawStrip(d, b ? b.distance(b.start + (uA - a.start)) : NaN);
   drawChart(d);
@@ -742,7 +756,7 @@ function renderStats(force = false) {
     }
     list = runStats(a, { length: L, drop: result.course.startAltitude - result.course.finishAltitude, ...geo, rows: gaps, other: other !== code ? other : '' });
   } else if (clip) {
-    list = clipStats(a, clip, { utcOf: (m) => utcOf(clip, m), ...geo, tracking });
+    list = clipStats(a, clip, { utcOf: (m) => utcOf(clip, m), utcKnown: result.utcKnown, ...geo, tracking });
   } else notes.push(`No video of ${code} at this point on the course. Scrub or play to a camera to see its clip.`);
   if (result.courseMissing.length) notes.push('Distances use an estimated course length.');
   if (result.courseMissing.height && statsScope === 'run') notes.push('Vertical speed assumes a typical Downhill gradient.');

@@ -33,11 +33,9 @@ function smoothRuns(vals, sigma) {
   return out;
 }
 
-// Bridge the gaps (the racer behind a tree, a net, a gate) with a smooth curve from the last
-// sighting to the next, in world coordinates, so the line and the marker never vanish mid-run.
-// At the very ends the path carries on along the last motion for a moment and fades, instead of
-// popping in or out. Each sample gets an alpha as its last element.
-export function bridgeGaps(raw, t, { maxGap = 3.5, ext = 0.5 } = {}) {
+// A brief occlusion can keep a faint path between two observations. Longer gaps
+// stay empty. At each end the short fade applies to the ribbon alone.
+export function bridgeGaps(raw, t, { maxGap = 0.35, ext = 0.12 } = {}) {
   const n = raw.length, out = raw.map((v) => (v ? [...v, 1] : null)), idx = [];
   raw.forEach((v, i) => { if (v) idx.push(i); });
   if (idx.length < 2) return out;
@@ -52,7 +50,7 @@ export function bridgeGaps(raw, t, { maxGap = 3.5, ext = 0.5 } = {}) {
     for (let i = a + 1; i < b; i++) {
       const s = (t[i] - t[a]) / h, s2 = s * s, s3 = s2 * s;
       const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
-      out[i] = [...raw[a].map((pa, j) => h00 * pa + h10 * h * va[j] + h01 * raw[b][j] + h11 * h * vb[j]), 1];
+      out[i] = [...raw[a].map((pa, j) => h00 * pa + h10 * h * va[j] + h01 * raw[b][j] + h11 * h * vb[j]), 0.32];
     }
   }
   for (const [k, dir] of [[0, -1], [idx.length - 1, 1]]) {
@@ -60,7 +58,7 @@ export function bridgeGaps(raw, t, { maxGap = 3.5, ext = 0.5 } = {}) {
     for (let i = i0 + dir; i >= 0 && i < n && Math.abs(t[i] - t[i0]) <= ext; i += dir) {
       if (out[i]) break;
       const dt = t[i] - t[i0];
-      out[i] = [...raw[i0].map((pa, j) => (j < 2 ? pa + v0[j] * dt : pa)), 1 - Math.abs(dt) / ext];
+      out[i] = [...raw[i0].map((pa, j) => (j < 2 ? pa + v0[j] * dt : pa)), 0.32 * (1 - Math.abs(dt) / ext)];
     }
   }
   return out;
@@ -78,7 +76,8 @@ export function prepareTrail(track, { sigma = 3.5 } = {}) {
     return [fx, fy, w * Math.hypot(W[i][0], W[i][3]), h * Math.hypot(W[i][0], W[i][3]), f.c];
   });
   const t = fr.map((f) => f.t);
-  return { t, W, S: smoothRuns(bridgeGaps(raw, t), sigma), aspect: track.aspect || 9 / 16 };
+  const sources = fr.map((f, i) => raw[i] ? f.src : null);
+  return { t, W, S: smoothRuns(bridgeGaps(raw, t), sigma), sources, aspect: track.aspect || 9 / 16 };
 }
 
 // Colour helpers: '#rrggbb' or 'rgb(...)' with an alpha.
@@ -173,18 +172,19 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
   const pts = [];
   const a = trail.S[at.i], b = trail.S[at.j];
   const head = a && b ? a.map((v, k) => lerp(v, b[k], at.f)) : a && at.f < 0.5 ? a : b && at.f >= 0.5 ? b : null;
-  if (head) pts.push({ p: head, age: 0 });
-  let miss = 0;
+  if (!head) return null;
+  pts.push({ p: head, age: 0 });
   for (let k = at.i; k >= 0 && t - trail.t[k] <= tail; k--) {
     const s = trail.S[k];
-    if (!s) { if (++miss > 6) break; continue; }
-    miss = 0;
+    if (!s) break;
     if (k === at.i && head === a) continue;
     pts.push({ p: s, age: Math.max(0, t - trail.t[k]) });
   }
-  if (pts.length < 2 && !head) return null;
-  // fade with the path's own alpha (1 while followed or bridged, falling to 0 past the ends)
-  const ha = Math.max(0, Math.min(1, (head || pts[0].p)[5] ?? 1));
+  const srcA = trail.sources[at.i], srcB = trail.sources[at.j];
+  const source = at.f <= 1e-4 ? srcA : at.f >= 1 - 1e-4 ? srcB : srcA === srcB ? srcA : null;
+  const anchored = source === 'ai';
+  // Smoothing also touches the alpha, so clamp the faded interval separately.
+  const ha = Math.max(0, Math.min(anchored ? 1 : source ? 0.55 : 0.32, head[5]));
   if (ha <= 0.01) return null;
   const sp = pts.map((q) => ({ ...q, xy: toScreen(q.p), size: q.p[3] * zoom * rect.w }));
 
@@ -214,8 +214,10 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
     g.restore();
   }
 
-  if (!head) return null;
+  if (!source || t < trail.t[0] || t > trail.t.at(-1)) return null;
   const [hx, hy] = toScreen(head), bw = head[2] * zoom * rect.w, bh = head[3] * zoom * rect.w;
+  const hit = { head: [hx, hy - bh], feet: [hx, hy] };
+  if (!anchored) return hit;
   // a ring on the snow under the skis: an ellipse reads as lying on the ground
   g.save();
   g.globalAlpha = 0.85 * ha;
@@ -237,5 +239,5 @@ export function drawTrail(g, rect, trail, t, { color = '#d3263a', tail = 1.6, sc
     g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(label.text, x0 + pad + 9 * scale, y0 + 11.5 * scale);
     g.restore();
   }
-  return { head: [hx, hy - bh], feet: [hx, hy] };
+  return hit;
 }

@@ -96,26 +96,23 @@ const fmtClock = (sec) => {
 
 // clip: { pos, survey: { series: [{ t, inliers }] }, track?: { frames, window, ai } }
 // utcOf(media seconds) -> race clock seconds; point: this camera's place on the course (metres) and passage index
-export function clipStats(a, clip, { utcOf, points, pointPos, tracking = false }) {
+export function clipStats(a, clip, { utcOf, utcKnown = true, points, pointPos, tracking = false }) {
   const series = clip.survey.series, n = series.length;
   const m0 = series[0].t, m1 = series[n - 1].t;
   const k = pointPos.indexOf(clip.pos);
   const place = k >= 0 ? points[k + 1] : NaN, pass = k >= 0 ? a.passages[k + 1] : NaN;
-  // in view: from the first to the last frame where the racer was actually followed; before tracking, the whole clip
-  const heldT = clip.track && clip.track.frames ? clip.track.frames.filter((f) => f.box && f.src !== 'coast').map((f) => f.t) : [];
-  const win = heldT.length > 1 ? { t0: heldT[0], t1: heldT[heldT.length - 1] } : null;
-  const v0 = Math.max(a.start, utcOf(win ? win.t0 : m0)), v1 = Math.min(a.finish, utcOf(win ? win.t1 : m1));
-  const inView = v1 > v0 ? v1 - v0 : NaN;
-  const covered = inView > 0 ? a.distance(v1) - a.distance(v0) : NaN;
+  const v0 = Math.max(a.start, utcOf(m0)), v1 = Math.min(a.finish, utcOf(m1));
+  const duration = v1 > v0 ? v1 - v0 : NaN;
+  const covered = duration > 0 ? a.distance(v1) - a.distance(v0) : NaN;
   const steady = [...series.map((r) => r.inliers)].sort((x, y) => x - y)[n >> 1];
   const out = [
     { label: 'Camera', value: `${clip.pos}`, sub: Number.isFinite(place) ? `at ${fmtM(place)} on the course` : 'place not measured' },
     { label: 'Passes the camera', value: Number.isFinite(pass) ? fmtS(pass - a.start) : dash, sub: 'after the start' },
     { label: 'Speed at the camera', value: Number.isFinite(pass) ? fmtV(a.speed(pass)) : dash, sub: 'closest to the lens' },
-    { label: 'Racer in view', value: Number.isFinite(inView) ? fmtS(inView, 1) : dash, sub: win ? 'first to last followed frame' : 'whole clip' },
-    { label: 'Course covered in view', value: Number.isFinite(covered) ? fmtM(covered) : dash, sub: Number.isFinite(covered) ? `${fmtM(a.distance(v0))} to ${fmtM(a.distance(v1))}` : '' },
-    { label: 'Average speed in view', value: covered > 0 ? fmtV(covered / inView) : dash, sub: 'distance over time on screen' },
-    { label: 'Speed change in view', value: inView > 0 ? `${sign(kmh(a.speed(v1) - a.speed(v0)))} km/h` : dash, sub: inView > 0 ? (a.speed(v1) >= a.speed(v0) ? 'gaining speed' : 'losing speed') : '' },
+    { label: 'Video time in run', value: Number.isFinite(duration) ? fmtS(duration, 1) : dash, sub: 'clip overlap with the estimated run' },
+    { label: 'Course covered by video', value: Number.isFinite(covered) ? fmtM(covered) : dash, sub: Number.isFinite(covered) ? `${fmtM(a.distance(v0))} to ${fmtM(a.distance(v1))}` : '' },
+    { label: 'Average speed over video', value: covered > 0 ? fmtV(covered / duration) : dash, sub: 'estimated distance over clip duration' },
+    { label: 'Speed change over video', value: duration > 0 ? `${sign(kmh(a.speed(v1) - a.speed(v0)))} km/h` : dash, sub: duration > 0 ? (a.speed(v1) >= a.speed(v0) ? 'gaining speed' : 'losing speed') : '' },
   ];
   const tr = clip.track;
   // frame rate from the tracker, which reads every frame (the camera survey samples fewer)
@@ -123,19 +120,19 @@ export function clipStats(a, clip, { utcOf, points, pointPos, tracking = false }
   const fr = tf ? (tf.length - 1) / (tf[tf.length - 1].t - tf[0].t) : NaN;
   if (tr && tr.frames && tr.frames.length) {
     const held = tr.frames.filter((f) => f.box && f.src !== 'coast');
-    const conf = held.length ? held.reduce((x, f) => x + f.c, 0) / held.length : 0;
-    out.push({ label: 'Frames followed', value: `${Math.round((100 * held.length) / tr.frames.length)}%`, sub: `${held.length.toLocaleString('en-US')} of ${tr.frames.length.toLocaleString('en-US')} frames` });
-    out.push({ label: 'Tracking confidence', value: `${Math.round(100 * conf)}%`, sub: 'average on followed frames' });
+    const score = held.length ? held.reduce((sum, f) => sum + f.c, 0) / held.length : NaN;
+    out.push({ label: 'Frames with a path estimate', value: `${Math.round((100 * held.length) / tr.frames.length)}%`, sub: `${held.length.toLocaleString('en-US')} of ${tr.frames.length.toLocaleString('en-US')} analysed frames` });
+    out.push({ label: 'Tracker match score', value: Number.isFinite(score) ? `${Math.round(100 * score)} / 100` : dash, sub: 'average tracker score on estimated frames' });
     const ai = tr.ai || {};
     out.push(ai.used
-      ? { label: 'AI sightings', value: `${ai.found} of ${ai.asked}`, sub: 'still frames where AI found the racer' }
-      : { label: 'AI sightings', value: dash, sub: ai.reason || 'AI tracking is off' });
-    if (ai.used && Number.isFinite(ai.costUsd)) out.push({ label: 'AI cost for this clip', value: `$${ai.costUsd.toFixed(3)}`, sub: 'paid per clip, not per viewer' });
+      ? { label: 'AI keyframes', value: `${ai.found} of ${ai.asked}`, sub: 'frames with a usable AI box' }
+      : { label: 'AI keyframes', value: dash, sub: ai.reason || 'AI tracking is off' });
+    if (ai.used && Number.isFinite(ai.costUsd)) out.push({ label: 'AI cost for this clip', value: `$${ai.costUsd.toFixed(3)}`, sub: 'recorded inference cost' });
   } else {
-    out.push({ label: 'Frames followed', value: dash, sub: tracking ? 'still following the racer' : 'not followed yet' });
+    out.push({ label: 'Frames with a path estimate', value: dash, sub: tracking ? 'estimating path' : 'path unavailable' });
   }
   out.push({ label: 'Footage', value: steady < 25 ? 'Shaky' : 'Steady', sub: `${steady} scenery points held per frame` });
   out.push({ label: 'Frame rate', value: Number.isFinite(fr) ? `${Math.round(fr)} fps` : dash, sub: `${(m1 - m0).toFixed(1)} s of video` });
-  out.push({ label: 'Clip starts at', value: fmtClock(utcOf(m0)), sub: 'race clock, from the timecode' });
+  out.push({ label: utcKnown ? 'Clip starts at (UTC)' : 'Clip audio timecode', value: fmtClock(utcOf(m0)), sub: utcKnown ? 'from the clip clock' : 'UTC basis unknown' });
   return out;
 }

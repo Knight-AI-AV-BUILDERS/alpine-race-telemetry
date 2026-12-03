@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="application-version" content="0.2.0">
+  <meta name="application-version" content="0.2.1">
   <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
   <title>Kineticus: AI Telemetry</title>
   <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
@@ -200,7 +200,7 @@
           <li><strong>Reads the race clock</strong><span>Kineticus reads LTC from the left audio channel and applies the selected clock basis. Cameras need a shared clock for alignment.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Measures how each camera moves</strong><span>Scenery points are tracked between frames to estimate pan, tilt, roll and zoom.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Finds the racer with AI</strong><span>An AI vision model looks at eight still frames from each video and points out the racer, then takes a second look wherever the racer slipped away. The request runs through a Cloudflare Worker, with the budget guarded in Cloudflare KV.</span><em class="cf on">Runs on Cloudflare</em></li>
-          <li><strong>Follows the racer</strong><span>The tracker checks subject motion against the background. It fades uncertain parts of the path and resumes when the subject can be followed.</span><em class="cf">Runs in your browser</em></li>
+          <li><strong>Estimates the skier path</strong><span>A faint path shows a motion estimate or a brief gap. The skier marker returns when the AI-seeded track has a position again.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Estimates camera positions</strong><span>Pan peaks provide possible passage times. A gravity and drag model uses the course length and elevation drop to place those passages. A camera can have more than one plausible passage.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Turns time into speed and distance</strong><span>Each racer's distance is a curve through their estimated camera passages. Its slope gives speed. The comparison pairs the racers by estimated distance.</span><em class="cf">Runs in your browser</em></li>
           <li><strong>Summarizes the shared footage</strong><span>Sections with enough shared video are ranked by estimated time change, with the accompanying speed difference.</span><em class="cf">Runs in your browser</em></li>
@@ -277,6 +277,6 @@
     <p>Built for the Cloudflare x U.S. Ski &amp; Snowboard Challenge by Knight AI+AV. A coaching estimate, not official timing.</p>
     <img src="brand/cloudflare-protected-badge.png" alt="Protected by Cloudflare" width="152" height="53">
   </footer>
-  <div class="ai-pill" id="aiFooter" hidden><span class="cf-chip"><img src="brand/cloudflare-logo.png" alt="Cloudflare" width="60" height="20"></span><span>Powered by Claude, soon to be Cloudflare</span></div>
+  <div class="ai-pill" id="aiFooter" hidden><span class="cf-chip"><img src="brand/cloudflare-logo.png" alt="Cloudflare" width="60" height="20"></span><span>Checking video frames with AI</span></div>
 </body>
 </html>
