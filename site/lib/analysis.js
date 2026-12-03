@@ -18,6 +18,8 @@ export const CAL = {
 };
 
 const G = 9.81;
+const SPARSE_FRAME_GAP_S = 0.12;
+const PAN_WINDOW_RADIUS_S = 0.26;
 // passage cluster choice: most athletes, then tightest agreement in run fraction, then stronger pan
 let TIE = 1, ORDER = (p1, p2) => (p1.spread - p2.spread) || (p2.strength - p1.strength);
 export const _debug = { clusters: [] };   // for lab scripts
@@ -45,7 +47,7 @@ export function panSeries(survey) {
     for (let j = Math.max(0, i - (w >> 1)); j <= Math.min(raw.length - 1, i + (w >> 1)); j++) { sum += raw[j]; n++; }
     out[i] = sum / n;
   }
-  return { t: s.map((r) => r.t), pan: out };
+  return { t: s.map((r) => r.t), pan: out, radius: w >> 1 };
 }
 
 function peaks(ps, n = 3, minGapS = 1) {
@@ -115,8 +117,13 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   const clipInfo = {};
   for (const c of codes) for (const k of athletes[c]) {
     const ps = panSeries(k.survey), utc = (t) => k.clock.intercept + k.clock.slope * t - off;
+    const frameGaps = ps.t.flatMap((t, i) => {
+      if (i === 0 || t - ps.t[i - 1] <= SPARSE_FRAME_GAP_S) return [];
+      // Each gap can affect the smoothed pan anywhere its sample enters the window.
+      return [[utc(ps.t[Math.max(0, i - ps.radius)]), utc(ps.t[Math.min(ps.t.length - 1, i + ps.radius)])]];
+    });
     clipInfo[`${c}:${k.pos}`] = { ...k, ps, utc, u0: utc(k.survey.series[0].t), u1: utc(k.survey.series[k.survey.series.length - 1].t),
-      cands: peaks(ps).map((p) => ({ ...p, u: utc(p.t) })) };
+      cands: peaks(ps).map((p) => ({ ...p, u: utc(p.t) })), frameGaps };
   }
   // run start and finish from the highest and lowest cameras
   const first = positions[0], last = positions[positions.length - 1], start = {}, finish = {};
@@ -240,6 +247,8 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
   const known = course.cameraDistances || {};
   for (let k = 1; k < K - 1; k++) { const d = Number(known[pointPos[k - 1]]); if (Number.isFinite(d) && d > 0 && d < L) x[k] = d; }
   for (let k = 1; k < K; k++) x[k] = Math.max(x[k], x[k - 1]);
+  const cueCameras = [first, ...pointPos, last];
+  const sparse = new Set();
   const result = { points: x, positions, pointPos, start, finish, ambiguous, athletes: {} };
   codes.forEach((c, i) => {
     const curve = SHAPE ? priorCurve(t[i], x, (u) => models[i].speed(u - start[c]), SHAPE) : athleteCurve(t[i], x);
@@ -249,9 +258,21 @@ export function analyse(athletes, course, { cal = CAL, speedAt = null } = {}) {
     for (const s of spans) { if (merged.length && s[0] <= merged[merged.length - 1][1]) merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], s[1]); else merged.push([...s]); }
     const passTimes = t[i].filter(Number.isFinite);
     const uncertain = pointPos.flatMap((pos, k) => ambiguous.includes(pos) && Number.isFinite(t[i][k + 1]) ? [t[i][k + 1]] : []);
+    t[i].forEach((u, k) => {
+      const pos = cueCameras[k];
+      // Include the video cue as well as the estimated endpoint it supports.
+      const from = u - PAN_WINDOW_RADIUS_S - (k === 0 ? cal.startAfterPanOnset : 0);
+      const to = u + PAN_WINDOW_RADIUS_S - (k === K - 1 ? cal.finishAfterLastClipEnd : 0);
+      const gaps = clipInfo[`${c}:${pos}`]?.frameGaps;
+      if (gaps?.some(([a, b]) => a < to && b > from)) {
+        sparse.add(pos);
+        uncertain.push(u);
+      }
+    });
     result.athletes[c] = { start: start[c], finish: finish[c], passages: t[i], spans: merged, distance: curve.value, speed: curve.slope,
       confidence: (u) => Math.min(uncertain.some((p) => Math.abs(u - p) <= 4) ? 0.45 : 1,
         Math.max(0.2, 0.9 - 0.04 * Math.min(...passTimes.map((p) => Math.abs(u - p))))) };
   });
+  result.sparse = [...sparse].sort((a, b) => a - b);
   return result;
 }

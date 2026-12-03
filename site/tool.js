@@ -523,6 +523,10 @@ $('run').addEventListener('click', async () => {
     notes.push(clockNote || clock.note);
     notes.push('Start and finish use video cues calibrated at Beaver Creek. Camera positions without surveyed distances and all speed values are estimates.');
     if (result.ambiguous.length) notes.push(`More than one passage fits camera ${result.ambiguous.join(', ')}. Distance and speed near these cameras are less certain.`);
+    if (result.sparse.length) {
+      const cameras = result.sparse.map((pos) => `camera ${pos}`).join(', ');
+      notes.push(`Widely spaced frames near timing cues at ${cameras} reduce confidence in nearby estimates. If available, use an original export that preserves more frames.`);
+    }
     for (const run of Object.values(result.athletes)) {
       const confidence = run.confidence;
       const cap = courseMissing.length || courseMissing.height ? 0.45 : 1;
