@@ -17,6 +17,19 @@ test('recognizes content and permits manual labels for an arbitrary name', async
   assert.equal(await sameFile(a, other), false);
 });
 
+test('organizer race identity includes the dated event and stays separate from the clip assignment', () => {
+  const entry = (name) => clipEntry(new File([], name), 'movie');
+  const start = entry('ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS1.MP4');
+  assert.equal(start.nameInput, 'ADRSEJ');
+  assert.equal(start.posInput, '1');
+  assert.equal(start.raceKey, '251203_BEAVERCREEK_DH_GJNKJ2');
+  assert.notEqual(entry('ADRSEJ_251204_BEAVERCREEK_DH_GJNKJ2_POS8.MP4').raceKey, start.raceKey);
+  assert.notEqual(entry('ADRSEJ_251203_BEAVERCREEK_DH_OTHER2_POS8.MP4').raceKey, start.raceKey);
+  assert.equal(entry('ryacoc_251203_beavercreek_dh_gjnkj2_pos8.mov').raceKey, start.raceKey);
+  assert.equal(entry('ADRSEJ_251332_BEAVERCREEK_DH_GJNKJ2_POS1.MP4').raceKey, undefined);
+  assert.equal(entry('race take.mp4').raceKey, undefined);
+});
+
 test('camera order preserves LTC across midnight and CSV keeps gaps and unknown UTC', () => {
   const clip = (pos, intercept) => ({ pos, clock: { intercept, slope: 1 }, survey: { series: [{ t: 0 }, { t: 5 }] } });
   const timeline = placeClocks([clip(8, 4), clip(1, 86398)]);
