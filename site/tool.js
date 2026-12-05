@@ -524,17 +524,22 @@ $('run').addEventListener('click', async () => {
       return;
     }
     result = analyse(athletes, course, { cal });
-    const withGps = Object.fromEntries(Object.entries(gps).filter(([c]) => result.athletes[c]));
+    let withGps = {};
     let clockNote = '';
-    let utcKnown = clock.known;
-    if (Object.keys(withGps).length) {
-      const det = detectClockOffset(result, withGps, cal.clockOffsetS);
-      if (Number.isFinite(det.offset)) {
-        cal.clockOffsetS = Math.round(det.offset * 1000) / 1000;
-        sliders.offset.set(cal.clockOffsetS, true);
-        result = analyse(athletes, course, { cal });
-        utcKnown = true;
-        clockNote = `Timecode clock offset measured from ${det.samples} start and finish times: ${cal.clockOffsetS.toFixed(3)} s, applied.`;
+    let gpsIssue = '';
+    if (Object.keys(gps).length) {
+      if (clock.known) {
+        const det = detectClockOffset(result, gps, cal.clockOffsetS);
+        if (det.matched.length) {
+          withGps = Object.fromEntries(det.matched.map((code) => [code, gps[code]]));
+          cal.clockOffsetS = Math.round(det.offset * 1000) / 1000;
+          sliders.offset.set(cal.clockOffsetS, true);
+          result = analyse(athletes, course, { cal });
+          clockNote = `Timecode clock offset measured from ${det.samples} start and finish times: ${cal.clockOffsetS.toFixed(3)} s, applied.`;
+        }
+        if (det.unmatched.length) gpsIssue = `GPS could not be matched to the video run for ${det.unmatched.join(', ')}. Check the athlete, run and selected clock.`;
+      } else {
+        gpsIssue = 'Choose a confirmed timecode clock to check GPS. UTC remains blank.';
       }
     }
     const omitted = clips.length - selected.size;
@@ -556,8 +561,8 @@ $('run').addEventListener('click', async () => {
       run.confidence = (u) => Math.min(cap, confidence(u));
     }
     result.course = course; result.cal = cal; result.notes = notes; result.selected = selected;
-    result.utcKnown = utcKnown; result.useAi = useAi; result.courseMissing = courseMissing;
-    showGpsCheck(withGps, clockNote);
+    result.utcKnown = clock.known; result.useAi = useAi; result.courseMissing = courseMissing;
+    showGpsCheck(withGps, [clockNote, gpsIssue].filter(Boolean).join(' '));
     $('status').textContent = 'Done.';
     $('onboard').hidden = true;
     showResults();
@@ -575,8 +580,8 @@ $('run').addEventListener('click', async () => {
 
 function showGpsCheck(withGps, note) {
   const codes = Object.keys(withGps);
-  $('gpsCheck').hidden = codes.length === 0;
-  if (!codes.length) return;
+  $('gpsCheck').hidden = !note && !codes.length;
+  $('gpsTable').hidden = !codes.length;
   $('gpsClock').textContent = note;
   const td = (t) => Object.assign(document.createElement('td'), { textContent: t });
   $('gpsTable').tBodies[0].replaceChildren(...codes.map((c) => {
