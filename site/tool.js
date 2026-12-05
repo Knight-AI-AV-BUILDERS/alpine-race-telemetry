@@ -312,16 +312,20 @@ $('files').addEventListener('change', (e) => {
 
 function clockSettings() {
   const basis = $('clockBasis').value;
-  const ready = assignedClips();
-  const beaver = basis === 'beaver' || (basis === 'auto' && ready.length && ready.every((c) => isBeaverCreekName(c.file.name)));
-  if (beaver) return { offset: 37, known: true, note: 'Beaver Creek clock correction applied. Audio LTC runs 37 s ahead of UTC.' };
+  const automatic = basis === 'auto' ? assignedClips() : [];
+  const recognized = automatic.filter((c) => isBeaverCreekName(c.file.name)).length;
+  if (recognized && recognized < automatic.length) {
+    return { offset: 0, known: false, note: 'Auto found Beaver Creek filenames mixed with other clips. CSV UTC is blank. Choose Known offset if the clips share a confirmed clock, or analyse clips from different clocks separately.' };
+  }
+  if (basis === 'beaver' || recognized) return { offset: 37, known: true, note: 'Beaver Creek clock correction applied. Audio LTC runs 37 s ahead of UTC.' };
   if (basis === 'offset') return { offset: sliders.offset.get(), known: true, note: `User-supplied timecode offset applied (${sliders.offset.get()} s).` };
   if (basis === 'unknown') return { offset: 0, known: false, note: 'Clock basis unknown. CSV UTC is blank. Camera alignment requires a shared audio clock.' };
   return { offset: 0, known: true, note: 'Audio LTC treated as UTC under the event clock specification. Choose Unknown if your event has not confirmed its clock.' };
 }
 function showClock() {
   $('clockOffset').hidden = $('clockBasis').value !== 'offset';
-  $('clockHint').textContent = clockSettings().note;
+  const hint = $('clockHint'), note = clockSettings().note;
+  if (hint.textContent !== note) hint.textContent = note;
 }
 $('clockBasis').addEventListener('change', showClock);
 sliders.offset.listeners.push(showClock);
