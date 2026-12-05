@@ -36,14 +36,23 @@ const median = (a) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y
 
 // Offset = video timecode clock minus GPS clock, from each athlete's start-house and finish evidence.
 // `result` must come from an analysis run with clockOffsetS = usedOffset.
+const GPS_ENDPOINT_TOLERANCE_S = 2;
+
 export function detectClockOffset(result, gpsByCode, usedOffset) {
-  const est = [];
+  const est = [], matched = [], unmatched = [];
   for (const [code, g] of Object.entries(gpsByCode)) {
     const a = result.athletes[code];
-    if (!a) continue;
-    est.push(a.start + usedOffset - g.start, a.finish + usedOffset - g.finish);
+    // Athlete code alone does not identify the run. Verify both video endpoints on the
+    // selected clock before GPS contributes to the shared offset or accuracy display.
+    const startError = a ? a.start - g.start : NaN, finishError = a ? a.finish - g.finish : NaN;
+    if (!(Math.abs(startError) <= GPS_ENDPOINT_TOLERANCE_S && Math.abs(finishError) <= GPS_ENDPOINT_TOLERANCE_S)) {
+      unmatched.push(code);
+      continue;
+    }
+    matched.push(code);
+    est.push(startError + usedOffset, finishError + usedOffset);
   }
-  return { offset: median(est), samples: est.length };
+  return { offset: median(est), samples: est.length, matched, unmatched };
 }
 
 // Accuracy of one athlete's video-only curves against GPS, over the covered spans.

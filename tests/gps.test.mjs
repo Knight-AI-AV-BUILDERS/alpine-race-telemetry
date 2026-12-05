@@ -15,6 +15,22 @@ test('parses a GPS file and recovers a known clock offset', () => {
   const a = { start: g.start + 0.1, finish: g.finish - 0.1, spans: [[g.start, g.finish]], distance: (u) => (u - g.start) * 25, speed: () => 25 };
   const r = detectClockOffset({ athletes: { TESATH: a } }, { TESATH: g }, 37);
   assert.ok(Math.abs(r.offset - 37) < 0.11, String(r.offset));
+  assert.deepEqual(r.matched, ['TESATH']);
   const s = scoreAgainstGps(a, g);
   assert.ok(s.speedMae < 1e-6 && s.distanceMae < 1e-6);
+});
+
+test('GPS from a different run cannot change the shared clock', () => {
+  const gps = parseGpsCsv(csv);
+  const run = { start: gps.start, finish: gps.finish };
+  const result = { athletes: { TESATH: run, SECRAC: run } };
+  const shifted = { start: gps.start + 3600, finish: gps.finish + 3600 };
+  const wrong = detectClockOffset(result, { TESATH: shifted }, 37);
+  assert.ok(Number.isNaN(wrong.offset));
+  assert.deepEqual(wrong.unmatched, ['TESATH']);
+  const mixed = detectClockOffset(result, { TESATH: { ...gps, finish: gps.finish + 4 }, SECRAC: gps }, 37);
+  assert.equal(mixed.offset, 37);
+  assert.equal(mixed.samples, 2);
+  assert.deepEqual(mixed.matched, ['SECRAC']);
+  assert.deepEqual(mixed.unmatched, ['TESATH']);
 });
