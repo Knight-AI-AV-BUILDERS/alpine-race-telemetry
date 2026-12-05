@@ -16,7 +16,7 @@ export async function fileKind(file) {
 
 export function clipEntry(file, kind) {
   const guess = parseClipName(file.name);
-  return { file, kind, nameInput: guess?.athlete || '', posInput: guess ? String(guess.pos) : '' };
+  return { file, kind, nameInput: guess?.athlete || '', posInput: guess ? String(guess.pos) : '', raceKey: guess?.raceKey };
 }
 
 export async function sameFile(a, b) {

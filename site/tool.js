@@ -240,7 +240,7 @@ function drawClip(c) {
   row.append(Object.assign(document.createElement('strong'), { className: 'clip-name', textContent: c.file.name }), who, where, actions, c.message);
   $('clipList').append(row);
 }
-const assignedClips = () => clips.filter((c) => c.kind === 'movie' && c.athlete && !c.conflict);
+const assignedClips = () => clips.filter((c) => c.kind === 'movie' && c.athlete && !c.conflict && !c.raceConflict);
 function updateRunButton() {
   const busy = intakeBusy || running || demoLoading;
   $('files').disabled = busy;
@@ -249,19 +249,26 @@ function updateRunButton() {
   document.querySelectorAll('button[data-demo]').forEach((el) => { el.disabled = busy; });
 }
 function syncAssignments() {
-  const counts = new Map();
+  const counts = new Map(), racesByAthlete = new Map();
   for (const c of clips) {
     const p = assignment(c.nameInput, c.posInput);
     c.athlete = p?.athlete; c.pos = p?.pos; c.key = p ? JSON.stringify([p.athlete, p.pos]) : '';
-    if (c.key && c.kind === 'movie') counts.set(c.key, (counts.get(c.key) || 0) + 1);
+    if (!c.key || c.kind !== 'movie') continue;
+    counts.set(c.key, (counts.get(c.key) || 0) + 1);
+    if (c.raceKey) {
+      if (!racesByAthlete.has(c.athlete)) racesByAthlete.set(c.athlete, new Set());
+      racesByAthlete.get(c.athlete).add(c.raceKey);
+    }
   }
   for (const c of clips) {
     c.conflict = counts.get(c.key) > 1;
+    c.raceConflict = racesByAthlete.get(c.athlete)?.size > 1;
     const message = c.kind !== 'movie' ? 'Preview only if your browser can play it. For telemetry, export H.264 MP4 with the original left-channel LTC.'
-      : c.conflict ? 'Two clips have this racer and camera. Change the assignment or remove one.'
-        : !c.athlete ? 'Enter a racer and a camera number from 1 to 99.' : c.problem || (c.survey ? 'Camera motion ready.' : '');
+      : c.raceConflict ? 'The filenames for this racer indicate different dated events. Separate these clips by event or correct the racer assignment.'
+        : c.conflict ? 'Two clips have this racer and camera. Change the assignment or remove one.'
+          : !c.athlete ? 'Enter a racer and a camera number from 1 to 99.' : c.problem || (c.survey ? 'Camera motion ready.' : '');
     c.message.textContent = message; c.message.hidden = !message;
-    c.message.dataset.error = String(Boolean(c.conflict || c.problem || !c.athlete));
+    c.message.dataset.error = String(Boolean(c.raceConflict || c.conflict || c.problem || !c.athlete));
   }
   const ready = assignedClips();
   $('clipDetails').hidden = !clips.length;

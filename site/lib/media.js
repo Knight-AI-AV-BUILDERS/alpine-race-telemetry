@@ -5,8 +5,17 @@ import { surveyDemuxed } from './survey-core.js';
 
 export function parseClipName(name) {
   // ATHLETE_DATE_VENUE_EVENT_CODE_POSn.mp4, e.g. ADRSEJ_251203_BEAVERCREEK_DH_GJNKJ2_POS2.MP4
-  const m = /^([A-Za-z]{3,8})_[A-Za-z0-9_-]*_POS(\d{1,2})\.(mp4|m4v|mov|webm)$/i.exec(name);
-  if (m && Number(m[2]) > 0) return { athlete: m[1].toUpperCase(), pos: Number(m[2]) };
+  const m = /^([A-Za-z]{3,8})_([A-Za-z0-9_-]*)_POS(\d{1,2})\.(mp4|m4v|mov|webm)$/i.exec(name);
+  if (m && Number(m[3]) > 0) {
+    const parsed = { athlete: m[1].toUpperCase(), pos: Number(m[3]) };
+    const stamp = /^(\d{2})(\d{2})(\d{2})_[a-z0-9-]+(?:_[a-z0-9-]+){2,}$/i.exec(m[2]);
+    if (stamp) {
+      const [, year, month, day] = stamp.map(Number);
+      const date = new Date(Date.UTC(2000 + year, month - 1, day));
+      if (date.getUTCMonth() === month - 1 && date.getUTCDate() === day) parsed.raceKey = m[2].toUpperCase();
+    }
+    return parsed;
+  }
   const simple = /^([A-Za-z0-9][A-Za-z0-9 -]{0,39}?)[ _-]+(?:POS|CAM)[ _-]*(\d{1,2})(?:\.[^.]+)?$/i.exec(name);
   return simple && Number(simple[2]) > 0 ? { athlete: simple[1].trim().toUpperCase(), pos: Number(simple[2]) } : null;
 }
