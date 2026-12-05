@@ -109,6 +109,8 @@ You can enter measured camera distances under Advanced. Kineticus checks that ea
 
 Beaver Creek audio timecode is 37 seconds ahead of the GPS clock. The offset matches TAI minus UTC. Kineticus applies that correction for the demo and when the entire batch uses the matching organizer filenames. Pick **Beaver Creek demo offset** for renamed Beaver Creek footage. For other organizer footage, the app follows the starter pack's UTC clock specification. The CSV retains the raw audio time-of-day value in `time_video_tc`.
 
+Auto leaves UTC blank when recognized Beaver Creek filenames are mixed with other clips. If the clips share a confirmed clock, choose its known offset. If the clocks differ, run the groups separately.
+
 Optional GPS checks use the selected clock. The recorded GPS start and finish both need to be within two seconds of the video estimates for that athlete before their GPS can refine the offset. With Unknown selected, the CSV leaves UTC blank.
 
 ## Known limitations
