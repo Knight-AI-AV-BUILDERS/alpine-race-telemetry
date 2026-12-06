@@ -76,6 +76,25 @@ function linfit(x, y) {
   return { slope, intercept: (sy - slope * sx) / n };
 }
 
+function rejectClockSteps(times, utc, fit, period) {
+  let shiftedWords = 0, previousResidual = 0;
+  for (let i = 0; i < times.length; i++) {
+    const residual = utc[i] - (fit.intercept + fit.slope * times[i]);
+    if (Math.abs(residual) < period / 2) {
+      shiftedWords = 0;
+    } else {
+      // Successive words tracking the same alternate offset indicate a clock change.
+      const continues = shiftedWords > 0 && times[i] - times[i - 1] <= 1.5 * period &&
+        Math.abs(residual - previousResidual) <= period / 5;
+      shiftedWords = continues ? shiftedWords + 1 : 1;
+      if (shiftedWords === 3) {
+        throw new Error('Audio timecode jumps inside this clip. Use the original clip or export one continuous take with left-channel LTC.');
+      }
+    }
+    previousResidual = residual;
+  }
+}
+
 // Media time (s) -> timecode seconds of day, fitted robustly over every decoded word.
 export function clipClock(samples, sampleRate, audioStart = 0, fps = 25) {
   const words = decodeSamples(samples, sampleRate, fps);
@@ -104,6 +123,7 @@ export function clipClock(samples, sampleRate, audioStart = 0, fps = 25) {
   if (tm.some((time, i) => i > 0 && time - tm[i - 1] > 1)) {
     throw new Error('Audio timecode drops out inside this clip. Use the original clip or export it with continuous left-channel LTC.');
   }
+  rejectClockSteps(times, utc, f, 1 / fps);
   return { ...f, words: tm.length, residualMs: maxRes * 1000, first: label(words[0]), last: label(words[words.length - 1]),
     from: tm[0], to: tm.at(-1),
     utc: (t) => f.intercept + f.slope * t };

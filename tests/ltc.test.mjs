@@ -34,6 +34,19 @@ test('bridges brief LTC loss but rejects a long gap inside a fitted clock', () =
   assert.throws(() => withGap(30), /Audio timecode drops out/);
 });
 
+test('distinguishes an isolated bad label from a short alternate clock', () => {
+  const withStep = (frames, offset) => {
+    const samples = encode(Array.from({ length: 200 }, (_, i) => {
+      const frame = i + (i >= 65 && i < 65 + frames ? offset : 0);
+      return [18, 24, Math.floor(frame / 25), frame % 25];
+    }));
+    return clipClock(samples, 48000);
+  };
+  assert.ok(withStep(1, 80).residualMs < 1);
+  assert.throws(() => withStep(7, 80), /Audio timecode jumps/);
+  assert.throws(() => withStep(7, 1), /Audio timecode jumps/);
+});
+
 const real = 'Z:/alpine-data/lab-out/adrsej-pos2-left.f32';
 test('real clip matches the starter pack example', { skip: !existsSync(real) }, () => {
   const buf = readFileSync(real);
