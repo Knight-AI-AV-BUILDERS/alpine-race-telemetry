@@ -10,20 +10,39 @@ export function athleteCode(name) {
 
 const sod = (stamp) => {
   // 20251203T182321950 -> seconds of day
-  const m = /T(\d{2})(\d{2})(\d{2})(\d{3})/.exec(stamp);
+  const m = /^\d{8}T([01]\d|2[0-3])([0-5]\d)([0-5]\d)(\d{3})$/.exec(stamp);
   return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000 : NaN;
 };
 
 export function parseGpsCsv(text) {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim());
-  const head = lines[0].split(',');
+  const [header, ...lines] = text.trimStart().split(/\r?\n/);
+  if (!header) throw new Error('This GPS CSV is empty. Choose the original organizer GPS export.');
+  const head = header.split(',').map((field) => field.trim());
   const col = (name) => head.indexOf(name);
   const it = col('time[ISO-UTC]'), ia = col('athlete'), ie = col('run-elapsed_time[s]'), id = col('distance[m]'), iv = col('speed[km/h]');
-  if (it < 0 || id < 0 || iv < 0) throw new Error('Not an organizer GPS file (missing time, distance or speed columns).');
-  const rows = lines.slice(1).map((l) => l.split(',')).filter((r) => r[it] && r[id] && r[iv]);
-  const utc = rows.map((r) => sod(r[it])), elapsed = rows.map((r) => +r[ie]);
-  return { athlete: rows[0][ia], code: athleteCode(rows[0][ia] || ''), utc, elapsed, distance: rows.map((r) => +r[id]),
-    speed: rows.map((r) => +r[iv]), start: utc[0] - elapsed[0], finish: utc[utc.length - 1] };
+  if ([it, ia, ie, id, iv].includes(-1)) {
+    throw new Error('Use the organizer GPS CSV with UTC time, athlete, elapsed time, distance and speed columns.');
+  }
+  const utc = [], elapsed = [], distance = [], speed = [];
+  let athlete = '';
+  for (const [i, line] of lines.entries()) {
+    if (!line.trim()) continue;
+    const row = line.split(',').map((field) => field.trim());
+    const fields = [row[it], row[ia], row[ie], row[id], row[iv]];
+    const time = sod(row[it]), values = [Number(row[ie]), Number(row[id]), Number(row[iv])];
+    if (!fields.every(Boolean) || ![time, ...values].every(Number.isFinite)) {
+      throw new Error(`GPS row ${i + 2} has missing or invalid values. Choose the original organizer GPS export.`);
+    }
+    if (!athlete) athlete = row[ia];
+    if (row[ia] !== athlete || (utc.length && time <= utc.at(-1))) {
+      throw new Error(`GPS row ${i + 2} changes racer or time order. Use one organizer GPS export per racer and run.`);
+    }
+    utc.push(time); elapsed.push(values[0]); distance.push(values[1]); speed.push(values[2]);
+  }
+  if (utc.length < 2) throw new Error('This GPS CSV needs at least two complete samples. Choose the original organizer GPS export.');
+  const code = athleteCode(athlete);
+  if (!code) throw new Error('Use the racer name from the original organizer GPS export.');
+  return { athlete, code, utc, elapsed, distance, speed, start: utc[0] - elapsed[0], finish: utc.at(-1) };
 }
 
 const interp = (x, xs, ys) => {

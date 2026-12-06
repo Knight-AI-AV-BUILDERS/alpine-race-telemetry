@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const clips = [];   // { file, athlete, pos, cell, clock, survey, track, trail }
 let intakeBusy = false, running = false, demoLoading = false;
 let previewUrl = '';
-const gps = {};     // code -> parsed GPS (optional)
+const gps = Object.create(null); // code -> parsed GPS (optional)
 let result = null, rows = [], A = null, B = null, playing = false, activeA = null, activeB = null;
 let sectionA = null;
 let here = { d: 0, uA: NaN };   // current course point when racer A has no footage there
@@ -159,19 +159,28 @@ $('backToSetup').addEventListener('click', () => {
 });
 
 // ---------- videos ----------
-async function addFiles(list) {
+async function addFiles(list, { gpsOnly = false } = {}) {
   if (intakeBusy || running) return;
   intakeBusy = true;
   updateRunButton();
   const issues = $('intakeIssues');
   issues.replaceChildren();
   let added = 0;
+  const gpsAdded = new Set();
   try {
     for (const file of list) {
       let message;
       try {
-        const kind = await fileKind(file);
-        if (kind === 'invalid') message = 'Empty or unreadable video. Try the original camera export.';
+        const kind = gpsOnly ? 'gps' : await fileKind(file);
+        if (kind === 'gps' || (kind !== 'movie' && (/\.csv$/i.test(file.name) || file.type === 'text/csv'))) {
+          const text = await file.text();
+          try {
+            const reference = parseGpsCsv(text);
+            gps[reference.code] = reference;
+            gpsAdded.add(reference.code);
+          } catch (err) { message = err.message; }
+        }
+        else if (kind === 'invalid') message = 'Empty or unreadable video. Try the original camera export.';
         else {
           const candidates = clips.filter((c) => c.file.size === file.size);
           for (const c of candidates) {
@@ -188,7 +197,10 @@ async function addFiles(list) {
   } finally {
     intakeBusy = false;
     issues.hidden = !issues.childElementCount;
-    $('status').textContent = added ? `${added} ${added === 1 ? 'file added' : 'files added'}.` : 'No new files added.';
+    const feedback = [];
+    if (added) feedback.push(`${added} ${added === 1 ? 'video added' : 'videos added'}.`);
+    if (gpsAdded.size) feedback.push(`GPS added for ${[...gpsAdded].join(', ')}.`);
+    $('status').textContent = feedback.join(' ') || 'No new files added.';
     syncAssignments();
   }
 }
@@ -244,6 +256,7 @@ const assignedClips = () => clips.filter((c) => c.kind === 'movie' && c.athlete 
 function updateRunButton() {
   const busy = intakeBusy || running || demoLoading;
   $('files').disabled = busy;
+  $('gpsFiles').disabled = busy;
   $('run').disabled = busy || !assignedClips().length;
   $('clipList').querySelectorAll('button, input').forEach((el) => { el.disabled = busy; });
   document.querySelectorAll('button[data-demo]').forEach((el) => { el.disabled = busy; });
@@ -383,11 +396,8 @@ document.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('clic
 $('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
 $('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
 $('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); if (!demoLoading) void addFiles([...e.dataTransfer.files]); });
-$('gpsFiles').addEventListener('change', async (e) => {
-  for (const f of e.target.files) {
-    try { const g = parseGpsCsv(await f.text()); if (g.code) gps[g.code] = g; } catch (err) { $('status').textContent = `${f.name}: ${err.message}`; return; }
-  }
-  $('status').textContent = `GPS for ${Object.keys(gps).join(', ')} will be used to check the clock and the accuracy.`;
+$('gpsFiles').addEventListener('change', (e) => {
+  const files = [...e.target.files]; e.target.value = ''; void addFiles(files, { gpsOnly: true });
 });
 
 // "1: 50, 2: 610" -> { 1: 50, 2: 610 }, keeping only distances inside the course
