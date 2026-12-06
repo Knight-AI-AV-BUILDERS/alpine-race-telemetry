@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="application-version" content="0.2.13">
+  <meta name="application-version" content="0.2.14">
   <meta name="description" content="Kineticus: AI Telemetry. Speed, distance and time won or lost for every racer, from coaches' race video.">
   <title>Kineticus: AI Telemetry</title>
   <link rel="icon" href="brand/kineticus-mark.svg" type="image/svg+xml">
@@ -91,9 +91,9 @@
         <h1>Add your race videos</h1>
         <p class="lede">Add MP4, MOV or WebM clips with 25 fps LTC on the left audio channel. For WebM, use Opus audio. Kineticus reads familiar file names, and you can assign clips to a racer and camera below.</p>
         <label class="drop" id="drop">
-          <input id="files" type="file" accept="video/*,.mp4,.m4v,.mov,.webm" multiple>
+          <input id="files" type="file" accept="video/*,.mp4,.m4v,.mov,.webm,.csv,text/csv" multiple>
           <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 33v6h32v-6M24 8v23m-9-9 9 9 9-9"/></svg>
-          <strong>Drop videos here or choose files</strong>
+          <strong>Drop videos and optional GPS CSVs here or choose files</strong>
           <span>Steady footage works best: a camera on a tripod, or one held still while it follows the racer.</span>
         </label>
         <div class="demo-row"><button id="demoBtn" class="demo-btn" type="button" data-demo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Use Beaver Creek demo (2 racers)</button><span class="note">Two racers, eight cameras, about 90 MB. Ready in a few minutes.</span></div>

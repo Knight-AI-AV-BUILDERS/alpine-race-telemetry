@@ -20,6 +20,19 @@ test('parses a GPS file and recovers a known clock offset', () => {
   assert.ok(s.speedMae < 1e-6 && s.distanceMae < 1e-6);
 });
 
+test('rejects incomplete organizer GPS before it can supply run endpoints', () => {
+  const [header, first] = csv.split('\n');
+  const fileWithLast = (...last) => [header, first, last.join(',')].join('\n');
+  assert.throws(() => parseGpsCsv(''), /GPS CSV is empty/);
+  assert.throws(() => parseGpsCsv(header), /at least two complete samples/);
+  assert.throws(() => parseGpsCsv(header.replace('athlete', 'name')), /organizer GPS CSV/);
+  assert.throws(() => parseGpsCsv(fileWithLast('invalid', 'Test Athlete', 0.1, 2.5, 90)), /GPS row 3/);
+  assert.throws(() => parseGpsCsv(fileWithLast('20251203T182320100', 'Test Athlete', 0.1, 2.5, 'Infinity')), /GPS row 3/);
+  assert.throws(() => parseGpsCsv(fileWithLast('20251203T182320100', 'Test Athlete', '', 2.5, 90)), /GPS row 3/);
+  assert.throws(() => parseGpsCsv([header, first, first].join('\n')), /time order/);
+  assert.deepEqual(parseGpsCsv('\uFEFF' + csv.replaceAll('\n', '\r\n')), parseGpsCsv(csv));
+});
+
 test('GPS from a different run cannot change the shared clock', () => {
   const gps = parseGpsCsv(csv);
   const run = { start: gps.start, finish: gps.finish };
