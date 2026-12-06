@@ -100,6 +100,10 @@ export function clipClock(samples, sampleRate, audioStart = 0, fps = 25) {
   let maxRes = 0;
   for (let i = 0; i < tm.length; i++) maxRes = Math.max(maxRes, Math.abs(tu[i] - (f.slope * tm[i] + f.intercept)));
   if (maxRes >= 0.5 / fps) fail();
+  // A good fit can span a long interruption, even when both sides agree.
+  if (tm.some((time, i) => i > 0 && time - tm[i - 1] > 1)) {
+    throw new Error('Audio timecode drops out inside this clip. Use the original clip or export it with continuous left-channel LTC.');
+  }
   return { ...f, words: tm.length, residualMs: maxRes * 1000, first: label(words[0]), last: label(words[words.length - 1]),
     from: tm[0], to: tm.at(-1),
     utc: (t) => f.intercept + f.slope * t };
