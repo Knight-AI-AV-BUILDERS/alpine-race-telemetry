@@ -23,6 +23,17 @@ test('a clock crossing midnight remains continuous and formats time of day', () 
   assert.throws(() => clipClock(encode(crosses.map(() => [0, 0, 0, 0])), 48000), /continuous/);
 });
 
+test('bridges brief LTC loss but rejects a long gap inside a fitted clock', () => {
+  const rate = 48000;
+  const withGap = (frames) => {
+    const samples = encode(Array.from({ length: 200 }, (_, i) => [18, 24, Math.floor(i / 25), i % 25]));
+    samples.fill(0, 65 * rate / 25, (65 + frames) * rate / 25);
+    return clipClock(samples, rate);
+  };
+  assert.ok(withGap(4).residualMs < 1);
+  assert.throws(() => withGap(30), /Audio timecode drops out/);
+});
+
 const real = 'Z:/alpine-data/lab-out/adrsej-pos2-left.f32';
 test('real clip matches the starter pack example', { skip: !existsSync(real) }, () => {
   const buf = readFileSync(real);
